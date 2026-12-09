@@ -1,0 +1,33 @@
+:root { --bg:#fff; --fg:#1f2328; --pane:#f6f8fa; --bd:#d0d7de; --ac:#239dad; --view:#e4e7eb; --err:#cf222e; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#1e1f22; --fg:#dfe1e5; --pane:#2b2d30; --bd:#43454a; --view:#16171a; --err:#ff7b72; }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; grid-template-rows: auto 1fr auto; background: var(--bg); color: var(--fg);
+       font: 14px system-ui, sans-serif; }
+header { display: flex; gap: 8px; align-items: center; padding: 6px 10px;
+         background: var(--pane); border-bottom: 1px solid var(--bd); }
+h1 { font-size: 15px; margin: 0 12px 0 0; color: var(--ac); }
+button { background: var(--bg); color: var(--fg); border: 1px solid var(--bd); border-radius: 6px;
+         padding: 4px 10px; cursor: pointer; font: inherit; }
+button:hover { border-color: var(--ac); }
+#status { margin-left: auto; opacity: .7; }
+main { display: grid; grid-template-columns: 200px 1fr 1fr; min-height: 0; }
+aside { background: var(--pane); border-right: 1px solid var(--bd); overflow: auto; }
+#files { list-style: none; margin: 0; padding: 4px; }
+#files li { display: flex; justify-content: space-between; gap: 4px; padding: 5px 8px;
+            border-radius: 6px; cursor: pointer; }
+#files li:hover { background: var(--view); }
+#files li.active { background: var(--ac); color: #fff; }
+#files .del { visibility: hidden; opacity: .8; }
+#files li:hover .del { visibility: visible; }
+#editor { border: 0; outline: 0; resize: none; padding: 12px; background: var(--bg); color: var(--fg);
+          font: 14px/1.5 ui-monospace, "JetBrains Mono", Menlo, monospace; tab-size: 2; min-width: 0; }
+#preview { background: var(--view); overflow: auto; padding: 16px; border-left: 1px solid var(--bd); }
+#preview img { display: block; width: 100%; height: auto; margin: 0 auto 16px; background: #fff;
+               box-shadow: 0 1px 6px rgba(0,0,0,.3); }
+#log { margin: 0; max-height: 30vh; overflow: auto; padding: 8px 12px; background: var(--pane);
+       border-top: 1px solid var(--bd); color: var(--err); white-space: pre-wrap;
+       font: 12px/1.4 ui-monospace, Menlo, monospace; }
+#log.warn { color: var(--fg); }

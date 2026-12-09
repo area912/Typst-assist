@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Typst IDE (hors-ligne)</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Typst IDE</h1>
+    <button id="new">+ Fichier</button>
+    <button id="setmain" title="Définir le fichier ouvert comme fichier principal">★ Principal</button>
+    <button id="pdf">Exporter PDF</button>
+    <span id="status"></span>
+  </header>
+  <main>
+    <aside><ul id="files"></ul></aside>
+    <textarea id="editor" spellcheck="false" placeholder="Ouvrez un fichier…"></textarea>
+    <section id="preview"></section>
+  </main>
+  <pre id="log" hidden></pre>
+  <script src="/app.js"></script>
+</body>
+</html>
