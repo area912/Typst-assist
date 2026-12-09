@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Dernière modification : 2026-12-09 22:27 UTC -->
+<!-- Dernière modification : 2026-12-09 22:41 UTC -->
 <html lang="fr">
 <head>
   <meta charset="utf-8">
@@ -10,6 +10,8 @@
 <body>
   <header>
     <h1>Typst IDE</h1>
+    <button id="filemenu">Fichier ▾</button>
+    <span id="proj"></span>
     <button id="new" title="Chemin avec dossiers accepté, ex. chapitres/intro.typ">+ Fichier</button>
     <button id="newdir">+ Dossier</button>
     <button id="img" title="Ajouter des images (ou glisser-déposer / coller dans l'éditeur)">🖼 Image</button>
@@ -27,6 +29,17 @@
     <section id="preview"></section>
   </main>
   <pre id="log" hidden></pre>
+  <div id="menu" hidden></div>
+  <dialog id="picker">
+    <h2>Ouvrir un projet</h2>
+    <input id="pickpath" spellcheck="false" title="Entrée pour naviguer vers ce chemin">
+    <ul id="picklist"></ul>
+    <p id="pickerr"></p>
+    <div class="row">
+      <button id="pickcancel">Annuler</button>
+      <button id="pickopen" class="primary">Ouvrir ce dossier</button>
+    </div>
+  </dialog>
   <script src="/highlight.js"></script>
   <script src="/app.js"></script>
 </body>

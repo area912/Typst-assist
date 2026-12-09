@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 """Mini-serveur local pour l'IDE Typst hors-ligne. Dépendances : Python 3 + CLI `typst`.
-Dernière modification : 2026-12-09 22:27 UTC
+Usage : python3 server.py [dossier_du_projet]
+Dernière modification : 2026-12-09 22:41 UTC
 """
-import json, mimetypes, shutil, subprocess, tempfile, sys
+import json, mimetypes, os, shutil, subprocess, tempfile, sys
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 HOST, PORT = "127.0.0.1", 8000
 HERE = Path(__file__).resolve().parent
-WORK = (HERE / "projet").resolve()          # dossier du projet Typst
+DEFAULT = (HERE / "projet").resolve()               # projet par défaut
+CONF = HERE / "config.json"                         # mémorise le dernier projet ouvert
+ALLOWED = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}   # protège contre les pages web tierces
 STATIC = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js",
           "/highlight.js": "highlight.js", "/style.css": "style.css"}
 MIME = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 TYPST = shutil.which("typst")
+SCAN_LIMIT = 5000                                   # nb max d'entrées listées (gros dossiers)
 
 SAMPLE = """#set page(width: 15cm, height: auto, margin: 1.5cm)
 #set text(lang: "fr")
@@ -24,11 +28,77 @@ Ceci est un document *hors-ligne*. Équation : $ sum_(k=1)^n k = (n(n+1))/2 $
 """
 
 
+def load_work():
+    """Dossier du projet : argument > dernier projet > dossier par défaut."""
+    if len(sys.argv) > 1:
+        p = Path(sys.argv[1]).expanduser().resolve()
+        if not p.is_dir():
+            sys.exit(f"Dossier introuvable : {p}")
+        return p
+    try:
+        p = Path(json.loads(CONF.read_text())["project"])
+        if p.is_dir():
+            return p.resolve()
+    except Exception:
+        pass
+    return DEFAULT
+
+
+WORK = load_work()
+
+
+def set_work(p):
+    """Change de projet (et le mémorise)."""
+    global WORK
+    WORK = p
+    try:
+        CONF.write_text(json.dumps({"project": str(p)}))
+    except OSError:
+        pass
+
+
 def safe(name):
     p = (WORK / name.lstrip("/")).resolve()
     if WORK not in p.parents:
         raise ValueError("chemin invalide")
     return p
+
+
+def scan():
+    """Liste fichiers et dossiers du projet (sans les éléments cachés)."""
+    files, dirs, n = [], [], 0
+    for root, dn, fn in os.walk(WORK):
+        dn[:] = sorted(d for d in dn if not d.startswith("."))
+        r = Path(root)
+        dirs += [(r / d).relative_to(WORK).as_posix() for d in dn]
+        files += [(r / f).relative_to(WORK).as_posix() for f in sorted(fn) if not f.startswith(".")]
+        n += len(dn) + len(fn)
+        if n > SCAN_LIMIT:
+            break
+    return {"root": str(WORK), "files": sorted(files), "dirs": sorted(dirs), "truncated": n > SCAN_LIMIT}
+
+
+def browse(path):
+    """Sous-dossiers d'un dossier quelconque (sélecteur « Ouvrir un projet »)."""
+    p = Path(path or Path.home()).expanduser().resolve()
+    if not p.is_dir():
+        raise ValueError("Dossier introuvable")
+    dirs, has_typ = [], False
+    try:
+        for d in sorted(p.iterdir(), key=lambda x: x.name.lower()):
+            if d.name.startswith("."):
+                continue
+            if d.is_file():
+                has_typ = has_typ or d.suffix == ".typ"
+            elif d.is_dir():
+                try:
+                    t = next(d.glob("*.typ"), None) is not None
+                except OSError:
+                    t = False
+                dirs.append({"name": d.name, "path": str(d), "typst": t})
+    except OSError as e:
+        raise ValueError(str(e))
+    return {"path": str(p), "parent": str(p.parent) if p.parent != p else None, "dirs": dirs, "typst": has_typ}
 
 
 def run_typst(main, fmt, out):
@@ -57,6 +127,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(int(self.headers.get("Content-Length", 0)))
 
     def route(self, method):
+        host, origin = self.headers.get("Host", ""), self.headers.get("Origin")
+        if host not in ALLOWED or (origin and origin not in {"http://" + h for h in ALLOWED}):
+            return self.send(403, "Origine refusée")
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         try:
@@ -64,12 +137,16 @@ class Handler(BaseHTTPRequestHandler):
                 f = HERE / STATIC[u.path]
                 return self.send(200, f.read_bytes(), MIME[f.suffix] + "; charset=utf-8")
             if method == "GET" and u.path == "/api/files":
-                items = [p for p in WORK.rglob("*")
-                         if not any(s.startswith(".") for s in p.relative_to(WORK).parts)]
-                rel = lambda p: p.relative_to(WORK).as_posix()
-                return self.json({"files": sorted(rel(p) for p in items if p.is_file()),
-                                  "dirs": sorted(rel(p) for p in items if p.is_dir())})
-            if method == "GET" and u.path == "/api/raw":   # fichier binaire (images)
+                return self.json(scan())
+            if method == "GET" and u.path == "/api/browse":
+                return self.json(browse(q.get("path", "")))
+            if method == "POST" and u.path == "/api/open":          # ouvrir un autre projet
+                p = Path(q["path"]).expanduser().resolve()
+                if not p.is_dir():
+                    return self.send(404, "Dossier introuvable")
+                set_work(p)
+                return self.send(204)
+            if method == "GET" and u.path == "/api/raw":            # fichier binaire (images)
                 p = safe(q["name"])
                 return self.send(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] or "application/octet-stream")
             if u.path == "/api/file":
@@ -89,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and u.path == "/api/mkdir":
                 safe(q["name"]).mkdir(parents=True, exist_ok=True)
                 return self.send(204)
-            if method == "POST" and u.path == "/api/move":      # renommer / déplacer fichier ou dossier
+            if method == "POST" and u.path == "/api/move":          # renommer / déplacer
                 src, dst = safe(q["from"]), safe(q["to"])
                 if not src.exists():
                     return self.send(404, "Source introuvable")
@@ -134,9 +211,9 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     if not TYPST:
-        sys.exit("CLI `typst` introuvable dans le PATH (voir README / instructions d'installation).")
+        sys.exit("CLI `typst` introuvable dans le PATH (voir instructions d'installation).")
     WORK.mkdir(exist_ok=True)
-    if not any(WORK.iterdir()):
+    if WORK == DEFAULT and not any(WORK.iterdir()):
         (WORK / "main.typ").write_text(SAMPLE, encoding="utf-8")
     print(f"IDE Typst : http://{HOST}:{PORT}   (projet : {WORK})")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

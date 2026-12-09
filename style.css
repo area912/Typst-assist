@@ -1,4 +1,4 @@
-/* Dernière modification : 2026-12-09 22:27 UTC */
+/* Dernière modification : 2026-12-09 22:41 UTC */
 :root { --bg:#fff; --fg:#1f2328; --pane:#f6f8fa; --bd:#d0d7de; --ac:#239dad; --view:#e4e7eb; --err:#cf222e;
         --c:#6e7781; --r:#9a6700; --m:#8250df; --s:#0a7d4f; --h:#0550ae; --k:#cf222e; --f:#953800; --l:#116329; }
 @media (prefers-color-scheme: dark) {
@@ -18,14 +18,12 @@ button:hover { border-color: var(--ac); }
 #status { margin-left: auto; opacity: .7; }
 main { display: grid; grid-template-columns: 200px 1fr 1fr; min-height: 0; }
 aside { background: var(--pane); border-right: 1px solid var(--bd); overflow: auto; }
-#files { list-style: none; margin: 0; padding: 4px; }
+#files { list-style: none; margin: 0; padding: 4px; min-height: 100%; }
 #files li { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
 #files li:hover { background: var(--view); }
 #files li.active { background: var(--ac); color: #fff; }
 #files li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #files .th { width: 22px; height: 22px; object-fit: cover; border-radius: 3px; background: #fff; }
-#files .act { visibility: hidden; padding: 0 5px; }
-#files li:hover .act { visibility: visible; }
 #files li.dir { font-weight: 600; }
 #files li.sel:not(.active) { outline: 1px solid var(--ac); outline-offset: -1px; }
 
@@ -53,3 +51,32 @@ aside { background: var(--pane); border-right: 1px solid var(--bd); overflow: au
        border-top: 1px solid var(--bd); color: var(--err); white-space: pre-wrap;
        font: 12px/1.4 ui-monospace, Menlo, monospace; }
 #log.warn { color: var(--fg); }
+
+#proj { opacity: .7; margin-right: 8px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Glisser-déposer dans l'arborescence */
+#files li.over { background: rgba(35,157,173,.3); outline: 1px dashed var(--ac); outline-offset: -1px; }
+aside.over { outline: 2px dashed var(--ac); outline-offset: -4px; }
+
+/* Menu contextuel */
+#menu { position: fixed; z-index: 20; min-width: 210px; padding: 4px; background: var(--pane);
+        border: 1px solid var(--bd); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.3); }
+#menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 10px; }
+#menu button:hover { background: var(--ac); color: #fff; }
+#menu hr { border: 0; border-top: 1px solid var(--bd); margin: 4px 0; }
+
+/* Dialogue « Ouvrir un projet » */
+dialog { background: var(--bg); color: var(--fg); border: 1px solid var(--bd); border-radius: 10px;
+         padding: 16px; width: min(560px, 92vw); }
+dialog::backdrop { background: rgba(0,0,0,.45); }
+dialog h2 { margin: 0 0 10px; font-size: 16px; }
+#pickpath { width: 100%; padding: 6px 8px; background: var(--pane); color: var(--fg);
+            border: 1px solid var(--bd); border-radius: 6px; font: 13px ui-monospace, Menlo, monospace; }
+#picklist { list-style: none; margin: 8px 0; padding: 0; height: 45vh; overflow: auto;
+            border: 1px solid var(--bd); border-radius: 6px; }
+#picklist li { padding: 6px 10px; cursor: pointer; }
+#picklist li:hover { background: var(--view); }
+#picklist li.typ::after { content: "  · .typ"; color: var(--ac); font-size: 12px; }
+#pickerr { color: var(--err); margin: 0 0 8px; min-height: 1.2em; }
+dialog .row { display: flex; justify-content: flex-end; gap: 8px; }
+button.primary { background: var(--ac); color: #fff; border-color: var(--ac); }
