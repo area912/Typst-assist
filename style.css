@@ -1,4 +1,4 @@
-/* Dernière modification : 2026-12-09 22:15 UTC */
+/* Dernière modification : 2026-12-09 22:27 UTC */
 :root { --bg:#fff; --fg:#1f2328; --pane:#f6f8fa; --bd:#d0d7de; --ac:#239dad; --view:#e4e7eb; --err:#cf222e;
         --c:#6e7781; --r:#9a6700; --m:#8250df; --s:#0a7d4f; --h:#0550ae; --k:#cf222e; --f:#953800; --l:#116329; }
 @media (prefers-color-scheme: dark) {
@@ -24,8 +24,10 @@ aside { background: var(--pane); border-right: 1px solid var(--bd); overflow: au
 #files li.active { background: var(--ac); color: #fff; }
 #files li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #files .th { width: 22px; height: 22px; object-fit: cover; border-radius: 3px; background: #fff; }
-#files .del { visibility: hidden; padding: 0 6px; }
-#files li:hover .del { visibility: visible; }
+#files .act { visibility: hidden; padding: 0 5px; }
+#files li:hover .act { visibility: visible; }
+#files li.dir { font-weight: 600; }
+#files li.sel:not(.active) { outline: 1px solid var(--ac); outline-offset: -1px; }
 
 /* Éditeur : textarea transparent superposé à une couche <pre> colorée (mêmes métriques) */
 #edwrap { position: relative; min-width: 0; min-height: 0; }
@@ -40,6 +42,8 @@ aside { background: var(--pane); border-right: 1px solid var(--bd); overflow: au
 .t-c { color: var(--c); font-style: italic; }
 .t-r { color: var(--r); } .t-m { color: var(--m); } .t-s { color: var(--s); }
 .t-h { color: var(--h); font-weight: 700; } .t-k { color: var(--k); } .t-f { color: var(--f); }
+.t-br { background: rgba(35,157,173,.35); outline: 1px solid rgba(35,157,173,.9); border-radius: 2px; }
+.t-bad { background: rgba(207,34,46,.4); border-radius: 2px; }
 .t-l { color: var(--l); } .t-n { color: var(--s); } .t-b { font-weight: 700; } .t-i { font-style: italic; }
 
 #preview { background: var(--view); overflow: auto; padding: 16px; border-left: 1px solid var(--bd); }

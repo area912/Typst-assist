@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Mini-serveur local pour l'IDE Typst hors-ligne. Dépendances : Python 3 + CLI `typst`.
-Dernière modification : 2026-12-09 22:15 UTC
+Dernière modification : 2026-12-09 22:27 UTC
 """
 import json, mimetypes, shutil, subprocess, tempfile, sys
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -25,7 +25,7 @@ Ceci est un document *hors-ligne*. Équation : $ sum_(k=1)^n k = (n(n+1))/2 $
 
 
 def safe(name):
-    p = (WORK / name).resolve()
+    p = (WORK / name.lstrip("/")).resolve()
     if WORK not in p.parents:
         raise ValueError("chemin invalide")
     return p
@@ -64,9 +64,11 @@ class Handler(BaseHTTPRequestHandler):
                 f = HERE / STATIC[u.path]
                 return self.send(200, f.read_bytes(), MIME[f.suffix] + "; charset=utf-8")
             if method == "GET" and u.path == "/api/files":
-                files = sorted(p.relative_to(WORK).as_posix() for p in WORK.rglob("*")
-                               if p.is_file() and not any(s.startswith(".") for s in p.relative_to(WORK).parts))
-                return self.json(files)
+                items = [p for p in WORK.rglob("*")
+                         if not any(s.startswith(".") for s in p.relative_to(WORK).parts)]
+                rel = lambda p: p.relative_to(WORK).as_posix()
+                return self.json({"files": sorted(rel(p) for p in items if p.is_file()),
+                                  "dirs": sorted(rel(p) for p in items if p.is_dir())})
             if method == "GET" and u.path == "/api/raw":   # fichier binaire (images)
                 p = safe(q["name"])
                 return self.send(200, p.read_bytes(), mimetypes.guess_type(p.name)[0] or "application/octet-stream")
@@ -82,8 +84,22 @@ class Handler(BaseHTTPRequestHandler):
                     p.write_bytes(self.body())
                     return self.send(204)
                 if method == "DELETE":
-                    p.unlink()
+                    shutil.rmtree(p) if p.is_dir() else p.unlink()   # dossier : suppression récursive
                     return self.send(204)
+            if method == "POST" and u.path == "/api/mkdir":
+                safe(q["name"]).mkdir(parents=True, exist_ok=True)
+                return self.send(204)
+            if method == "POST" and u.path == "/api/move":      # renommer / déplacer fichier ou dossier
+                src, dst = safe(q["from"]), safe(q["to"])
+                if not src.exists():
+                    return self.send(404, "Source introuvable")
+                if dst.exists():
+                    return self.send(409, "La destination existe déjà")
+                if src == dst or src in dst.parents:
+                    return self.send(400, "Déplacement impossible")
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                src.rename(dst)
+                return self.send(204)
             if method == "POST" and u.path == "/api/compile":
                 d = json.loads(self.body())
                 if d.get("file") is not None:               # sauvegarde automatique
