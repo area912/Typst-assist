@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- Dernière modification : 2026-12-09 22:15 UTC -->
 <html lang="fr">
 <head>
   <meta charset="utf-8">
@@ -10,16 +11,22 @@
   <header>
     <h1>Typst IDE</h1>
     <button id="new">+ Fichier</button>
+    <button id="img" title="Ajouter des images (ou glisser-déposer / coller dans l'éditeur)">🖼 Image</button>
     <button id="setmain" title="Définir le fichier ouvert comme fichier principal">★ Principal</button>
     <button id="pdf">Exporter PDF</button>
     <span id="status"></span>
+    <input type="file" id="imgin" accept="image/*" multiple hidden>
   </header>
   <main>
     <aside><ul id="files"></ul></aside>
-    <textarea id="editor" spellcheck="false" placeholder="Ouvrez un fichier…"></textarea>
+    <div id="edwrap">
+      <pre id="hl" aria-hidden="true"></pre>
+      <textarea id="editor" wrap="off" spellcheck="false" placeholder="Ouvrez un fichier…"></textarea>
+    </div>
     <section id="preview"></section>
   </main>
   <pre id="log" hidden></pre>
+  <script src="/highlight.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
