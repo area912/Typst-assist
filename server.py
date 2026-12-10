@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
+# Dernière modification : 10/12/2026 19:49
 """Mini-serveur local pour l'IDE Typst hors-ligne. Dépendances : Python 3 + CLI `typst`.
 Usage : python3 server.py [dossier_du_projet]
-Dernière modification : 2026-12-10 18:34 UTC
+Serveur local Typst avec état llama-server consultable via /api/ai/config
 """
 import atexit, json, mimetypes, os, re, shutil, subprocess, tempfile, sys, threading, time
 from urllib.request import Request, urlopen

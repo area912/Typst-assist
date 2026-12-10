@@ -1,4 +1,4 @@
-/* Dernière modification : 2026-12-10 18:34 UTC */
+/* Dernière modification : 10/12/2026 19:49 */
 :root { --app:#eef0f6; --panel:#fff; --fg:#1f2430; --mut:#6b7280; --bd:#dfe2ea; --hov:#e9ebf2; --sel:#e4e7ef;
         --view:#e1e4ea; --cur:#f3f5fa; --gut:#a0a6b5; --ac:#239dad; --err:#cf222e;
         --gc:#1a7f37; --gm:#0969da; --gu:#cf222e; --gi:#8c959f;
@@ -20,7 +20,7 @@ button { font: inherit; color: var(--fg); cursor: pointer; }
 /* Barre de menus */
 #bar { display: flex; align-items: center; gap: 6px; padding: 0 16px 0 14px; min-width: 0; }
 .brand { margin: 0 14px 0 2px; }
-.ib { width: 32px; height: 32px; display: grid; place-items: center; border: 0; background: none; border-radius: 8px; }
+.ib { flex: 0 0 auto; width: 32px; height: 32px; display: grid; place-items: center; border: 0; background: none; border-radius: 8px; }
 .ib:hover { background: var(--hov); }
 #tmenu button { border: 0; background: none; padding: 6px 12px; border-radius: 6px; }
 #tmenu button:hover, #tmenu button.on { background: var(--hov); }
@@ -30,9 +30,9 @@ button { font: inherit; color: var(--fg); cursor: pointer; }
 #gitbr:hover { color: var(--fg); }
 
 /* Grille principale : rail | fichiers | poignée | éditeur | poignée | aperçu */
-#app { display: grid; min-height: 0;
-       grid-template-columns: 56px var(--wf, 260px) 10px minmax(0, 1fr) 10px var(--wp, 520px); }
-#app.nofiles { grid-template-columns: 56px 0 0 minmax(0, 1fr) 10px var(--wp, 520px); }
+#app { display: grid; min-height: 0; min-width: 0;
+       grid-template-columns: 56px minmax(250px, var(--wf, 260px)) 10px minmax(280px, 1fr) 10px minmax(240px, var(--wp, 520px)); }
+#app.nofiles { grid-template-columns: 56px 0 0 minmax(280px, 1fr) 10px minmax(240px, var(--wp, 520px)); }
 #app.nofiles #files-panel, #app.nofiles #ai-panel, #app.nofiles #grip1 { visibility: hidden; }
 /* Placement explicite : fichiers et assistant partagent la colonne 2 */
 #rail { grid-area: 1 / 1; } #files-panel, #ai-panel { grid-area: 1 / 2; } #grip1 { grid-area: 1 / 3; }
@@ -44,19 +44,20 @@ button { font: inherit; color: var(--fg); cursor: pointer; }
 .grip:hover::after { filter: brightness(.7); }
 
 /* Rail d'icônes */
-#rail { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 0 0 8px; min-height: 0; overflow: hidden; }
-.ib.big { width: 42px; height: 42px; border-radius: 10px; }
+#rail { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 0 0 8px; min-height: 0; min-width: 56px; overflow: visible; }
+.ib.big { flex: 0 0 42px; width: 42px; height: 42px; border-radius: 10px; }
 .ib.big .ic { width: 20px; height: 20px; }
 .ib.on { background: var(--sel); }
 .sp { flex: 1; }
 .mark { writing-mode: vertical-rl; transform: rotate(180deg); font: 700 30px/1 Georgia, "Times New Roman", serif; margin-bottom: -4px; }
 
 /* Panneau Fichiers */
-#files-panel { background: var(--panel); border-radius: 10px 10px 0 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.ph { display: flex; align-items: center; gap: 10px; padding: 14px 12px 12px 14px; }
+#files-panel { background: var(--panel); border-radius: 10px 10px 0 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.ph { display: flex; align-items: center; gap: 8px; padding: 14px 12px 12px 14px; min-width: 0; }
+.ph .grp, .ph .btn { flex: 0 0 auto; }
 .ph h2 { font-size: 16px; margin: 0 auto 0 0; }
 .grp { display: inline-flex; border: 1px solid var(--bd); border-radius: 8px; overflow: hidden; background: var(--panel); }
-.grp button { border: 0; border-right: 1px solid var(--bd); background: none; min-width: 30px; height: 30px;
+.grp button { flex: 0 0 auto; border: 0; border-right: 1px solid var(--bd); background: none; min-width: 30px; height: 30px;
               display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 6px; }
 .grp button:last-child { border-right: 0; }
 .grp button:hover { background: var(--hov); }
@@ -83,8 +84,13 @@ button { font: inherit; color: var(--fg); cursor: pointer; }
 
 /* Colonnes éditeur / aperçu */
 #editor-col, #preview-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.tb { flex: none; height: 44px; display: flex; align-items: center; gap: 10px; }
+.tb { flex: none; height: 44px; min-width: 0; display: flex; align-items: center; gap: 10px; }
+#etb { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+#etb::-webkit-scrollbar { display: none; }
+.tb .grp { flex: 0 0 auto; }
 .tb .grp button { font-size: 14px; min-width: 32px; }
+#etb .wrap-toggle { margin-left: auto; flex: 0 0 auto; padding: 0 7px; font-size: 12px; }
+#etb .wrap-toggle[aria-pressed="true"] { color: var(--ac); border-color: var(--ac); background: color-mix(in srgb, var(--ac) 10%, var(--panel)); }
 #status { color: var(--mut); font-size: 13px; }
 .zoom { margin-left: auto; }
 #zval { min-width: 54px; }
@@ -101,6 +107,10 @@ button { font: inherit; color: var(--fg); cursor: pointer; }
 #hl { overflow: hidden; pointer-events: none; color: var(--fg); background: transparent; }
 #editor { overflow: auto; resize: none; outline: 0; background: transparent; color: transparent; caret-color: var(--fg); }
 #editor::placeholder { color: var(--c); }
+/* En mode wrap, cacher les numéros et le repère de ligne logique plutôt que les désaligner. */
+#edwrap.wrap-lines #editor, #edwrap.wrap-lines #hl { white-space: pre-wrap; overflow-wrap: anywhere; }
+#edwrap.wrap-lines #ln, #edwrap.wrap-lines #curline { display: none; }
+#edwrap.wrap-lines #hl, #edwrap.wrap-lines #editor { padding-left: 12px; }
 #editor::selection { background: rgba(35,157,173,.35); }
 .t-c { color: var(--c); font-style: italic; }
 .t-r { color: var(--r); } .t-m { color: var(--m); } .t-s { color: var(--s); }
@@ -147,11 +157,12 @@ dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin: 0; }
 kbd { border: 1px solid var(--bd); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font: 12px ui-monospace, Menlo, monospace; }
 
 /* Assistant IA */
-#ai-panel { background: var(--panel); border-radius: 10px 10px 0 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+#ai-panel { background: var(--panel); border-radius: 10px 10px 0 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 #ai-panel .ph h2 { margin: 0; }
 .pill { margin-right: auto; min-width: 0; font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--hov);
         color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pill.ready { color: var(--s); } .pill.loading { color: var(--r); } .pill.error { color: var(--err); cursor: help; }
+.pill.ready { color: var(--s); }
+#railai.ai-active { color: var(--gc); background: color-mix(in srgb, var(--gc) 13%, transparent); } .pill.loading { color: var(--r); } .pill.error { color: var(--err); cursor: help; }
 #aimsgs { flex: 1; min-height: 0; overflow: auto; padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
 .msg { line-height: 1.45; overflow-wrap: anywhere; }
 .msg.u { align-self: flex-end; max-width: 90%; padding: 7px 10px; border-radius: 10px 10px 2px 10px; background: var(--sel); white-space: pre-wrap; }

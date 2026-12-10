@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Dernière modification : 2026-12-10 18:34 UTC -->
+<!-- Dernière modification : 10/12/2026 19:49 -->
 <html lang="fr">
 <head>
   <meta charset="utf-8">
@@ -104,6 +104,7 @@
           <button data-act="code" title="Code">&lt;&gt;</button>
           <button data-act="ref" title="Référence">@</button>
         </div>
+        <button class="btn wrap-toggle" id="wrapToggle" type="button" aria-pressed="false" title="Retour à la ligne (Alt+Z)">↵ Retour</button>
       </div>
       <div id="edwrap">
         <div id="curline"></div>
@@ -176,7 +177,7 @@
   <dialog id="help">
     <h2>Aide</h2>
     <ul class="help">
-      <li><kbd>Ctrl</kbd>+<kbd>S</kbd> recompiler · <kbd>Tab</kbd> indenter</li>
+      <li><kbd>Ctrl</kbd>+<kbd>S</kbd> recompiler · <kbd>Tab</kbd> indenter · <kbd>Alt</kbd>+<kbd>Z</kbd> retour à la ligne</li>
       <li><kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd> gras, italique, souligné</li>
       <li><kbd>Ctrl</kbd> + molette sur l'aperçu : zoom</li>
       <li>Clic droit dans l'arborescence : renommer, supprimer, créer…</li>
@@ -194,5 +195,6 @@
   <script src="/app.js"></script>
   <script src="/ai.js"></script>
   <script src="/git.js"></script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"8607d2a720d14b038279025b2b5a82e5","spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>

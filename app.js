@@ -1,6 +1,5 @@
-/* Logique client : menus, arborescence (auto-actualisée, glisser-déposer, clic-droit), projets, éditeur,
-   images, compilation live, export PDF, zoom, panneaux redimensionnables, couleurs Git.
-   Dernière modification : 2026-12-10 18:34 UTC */
+/* Dernière modification : 10/12/2026 19:49 */
+/* Logique client : menus, arborescence, éditeur, compilation, zoom et panneaux. */
 const $ = s => document.querySelector(s);
 const ed = $("#editor"), hl = $("#hl"), ln = $("#ln"), curEl = $("#curline"), prev = $("#preview"),
       logEl = $("#log"), listEl = $("#files"), side = $("#files-panel"), statusEl = $("#status"),
@@ -30,6 +29,7 @@ function icon(name, cls = "") {                     // icône du sprite défini 
 // ---------- Éditeur : couche colorée, numéros de ligne, ligne courante, parenthèse liée ----------
 const LH = 18, PADY = 8;                            // doivent correspondre au CSS (line-height, padding)
 let lines = 0, curLine = 1;
+let wrapLines = localStorage.getItem("typst-wrap-lines") === "1";
 function syncScroll() {
   hl.scrollTop = ln.scrollTop = ed.scrollTop; hl.scrollLeft = ed.scrollLeft;
   curEl.style.transform = `translateY(${PADY + (curLine - 1) * LH - ed.scrollTop}px)`;
@@ -46,6 +46,17 @@ function sync() {
 }
 const scheduleSync = () => { if (!raf) raf = requestAnimationFrame(sync); };
 function onInput() { scheduleSync(); clearTimeout(timer); timer = setTimeout(compile, 400); }
+function setWrapLines(on) {
+  wrapLines = !!on;
+  $("#edwrap").classList.toggle("wrap-lines", wrapLines);
+  const button = $("#wrapToggle");
+  button.setAttribute("aria-pressed", String(wrapLines));
+  button.textContent = wrapLines ? "↵ Retour ✓" : "↵ Retour";
+  localStorage.setItem("typst-wrap-lines", wrapLines ? "1" : "0");
+  scheduleSync();
+}
+$("#wrapToggle").onclick = () => setWrapLines(!wrapLines);
+setWrapLines(wrapLines);
 
 ed.addEventListener("input", onInput);
 ["keyup", "mouseup", "focus", "blur"].forEach(ev => ed.addEventListener(ev, scheduleSync));
@@ -113,7 +124,9 @@ $("#etb").addEventListener("click", e => { const b = e.target.closest("button");
 
 ed.addEventListener("keydown", e => {
   const mod = (e.ctrlKey || e.metaKey) && !e.altKey, k = e.key.toLowerCase();
-  if (e.key === "Tab") {
+  if (e.altKey && !e.ctrlKey && !e.metaKey && k === "z") {
+    e.preventDefault(); setWrapLines(!wrapLines);
+  } else if (e.key === "Tab") {
     e.preventDefault(); document.execCommand("insertText", false, "  ");
   } else if (mod && k === "s") {
     e.preventDefault(); clearTimeout(timer); compile();
@@ -342,19 +355,29 @@ function dragGrip(grip, key, sign, min, max) {
     grip.onpointerup = () => { grip.onpointermove = grip.onpointerup = null; localStorage.setItem("typst-" + key, sizes[key]); };
   };
 }
-dragGrip($("#grip1"), "wf", 1, 160, () => 520);
-dragGrip($("#grip2"), "wp", -1, 240, () => innerWidth - 56 - (filesOn() ? sizes.wf : 0) - 380);
+dragGrip($("#grip1"), "wf", 1, 250, () => Math.min(520, innerWidth - 56 - 10 - 280 - 10 - 240));
+dragGrip($("#grip2"), "wp", -1, 240, () => Math.max(240, innerWidth - 56 - (filesOn() ? Math.max(250, sizes.wf) : 0) - 280 - 20));
 applySizes();
 
 let zoom = 1;
-function setZoom(z) {
+function setZoom(z, point = null) {
+  const rect = prev.getBoundingClientRect(), style = getComputedStyle(prev);
+  const padX = parseFloat(style.paddingLeft) || 0, padY = parseFloat(style.paddingTop) || 0;
+  const localX = point ? point.x - rect.left : prev.clientWidth / 2;
+  const localY = point ? point.y - rect.top : prev.clientHeight / 2;
+  const oldOriginX = padX + Math.max(0, (prev.clientWidth - 2 * padX) * (1 - zoom) / 2);
+  const baseX = (prev.scrollLeft + localX - oldOriginX) / zoom;
+  const baseY = (prev.scrollTop + localY - padY) / zoom;
   zoom = Math.max(.3, Math.min(3, Math.round(z * 100) / 100));
   prev.style.setProperty("--zoom", zoom); $("#zval").textContent = Math.round(zoom * 100) + "%";
   localStorage.setItem("typst-zoom", zoom);
+  const newOriginX = padX + Math.max(0, (prev.clientWidth - 2 * padX) * (1 - zoom) / 2);
+  prev.scrollLeft = baseX * zoom + newOriginX - localX;
+  prev.scrollTop = baseY * zoom + padY - localY;
 }
-const zoomBy = d => setZoom(zoom + d);
+const zoomBy = (d, point = null) => setZoom(zoom + d, point);
 $("#zin").onclick = () => zoomBy(.1); $("#zout").onclick = () => zoomBy(-.1); $("#zval").onclick = () => setZoom(1);
-prev.addEventListener("wheel", e => { if (e.ctrlKey) { e.preventDefault(); zoomBy(e.deltaY < 0 ? .1 : -.1); } }, { passive: false });
+prev.addEventListener("wheel", e => { if (e.ctrlKey) { e.preventDefault(); zoomBy(e.deltaY < 0 ? .1 : -.1, { x: e.clientX, y: e.clientY }); } }, { passive: false });
 setZoom(+localStorage.getItem("typst-zoom") || 1);
 
 // ---------- Actions sur les fichiers ----------

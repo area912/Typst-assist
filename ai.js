@@ -1,6 +1,5 @@
-/* Assistant IA local : menu AI, panneau de discussion, configuration (modèle, déchargement GPU/mémoire).
-   Le serveur (server.py) pilote llama-server ; ce fichier ne fait que l'interface.
-   Dernière modification : 2026-12-10 12:05 UTC */
+/* Dernière modification : 10/12/2026 19:49 */
+/* Assistant IA local : menu, discussion et configuration. */
 const aiMsgs = $("#aimsgs"), aiIn = $("#aiin"), aiStat = $("#aistat"), aiCfg = $("#aicfg");
 let ai = { conf: null, models: {}, exists: {}, state: "off", error: "", llama_ok: false };
 let chat = [], aiBusy = false, cfPaths = {}, cfModel = "";
@@ -13,7 +12,10 @@ async function aiFetch(u = "/api/ai/config", opt) {          // lit (ou modifie)
 }
 function aiRender() {
   const on = !!ai.conf?.enabled;
-  $("#railai").hidden = !on;
+  const railAi = $("#railai");
+  railAi.hidden = !on;
+  railAi.classList.toggle("ai-active", on && ai.state === "ready");
+  railAi.title = on && ai.state === "ready" ? "Assistant IA — llama-server actif" : "Assistant IA";
   if (!on && appEl.dataset.side === "ai") setSide("files", filesOn());
   aiStat.textContent = STATES[ai.state] + (ai.conf ? " · " + ai.models[ai.conf.model] : "");
   aiStat.className = "pill " + ai.state;
@@ -140,6 +142,6 @@ $("#cfsave").onclick = async () => {
 // ---------- Démarrage ----------
 aiClear();
 aiFetch().catch(() => {});
-setInterval(() => {                                           // rafraîchit l'état (déchargement auto…)
-  if (ai.conf?.enabled && !document.hidden && appEl.dataset.side === "ai" && filesOn()) aiFetch().catch(() => {});
+setInterval(() => {                                           // surveille aussi l'état même si le panneau est fermé
+  if (!document.hidden && ai.conf?.enabled) aiFetch().catch(() => {});
 }, 4000);
