@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Dernière modification : 2026-12-10 12:05 UTC -->
+<!-- Dernière modification : 2026-12-10 18:34 UTC -->
 <html lang="fr">
 <head>
   <meta charset="utf-8">
@@ -38,9 +38,10 @@
     <strong class="brand">Typst</strong>
     <nav id="tmenu">
       <button data-m="file">Fichier</button><button data-m="edit">Édition</button>
-      <button data-m="view">Affichage</button><button data-m="ai">AI</button><button data-m="help">Aide</button>
+      <button data-m="view">Affichage</button><button data-m="git">Git</button><button data-m="ai">AI</button><button data-m="help">Aide</button>
     </nav>
     <div id="crumb"></div>
+    <button id="gitbr" class="pill" title="Changer de branche" hidden></button>
   </header>
 
   <div id="app">
@@ -166,6 +167,12 @@
     </div>
   </dialog>
 
+  <dialog id="gitdlg">
+    <h2 id="gittitle"></h2>
+    <ul id="gitlist"></ul>
+    <div class="row"><button class="btn" id="gitclose">Fermer</button></div>
+  </dialog>
+
   <dialog id="help">
     <h2>Aide</h2>
     <ul class="help">
@@ -176,6 +183,8 @@
       <li>Glisser-déposer pour déplacer fichiers et dossiers</li>
       <li>Images : bouton d'import, glisser-déposer ou coller dans l'éditeur</li>
       <li>Menu AI › Enable : assistant local ; le bouton ✦ du rail ouvre le panneau</li>
+      <li>Menu Git : commit, pull, push, branches. Couleurs : <span class="g-c">à jour</span>,
+          <span class="g-m">modifié</span>, <span class="g-u">non suivi</span>, <span class="g-i">ignoré</span></li>
       <li>L'œil désigne le fichier principal (compilé) ; cliquez pour changer</li>
     </ul>
     <form method="dialog" class="row"><button class="btn primary">Fermer</button></form>
@@ -184,5 +193,6 @@
   <script src="/highlight.js"></script>
   <script src="/app.js"></script>
   <script src="/ai.js"></script>
+  <script src="/git.js"></script>
 </body>
 </html>

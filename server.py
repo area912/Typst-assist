@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mini-serveur local pour l'IDE Typst hors-ligne. Dépendances : Python 3 + CLI `typst`.
 Usage : python3 server.py [dossier_du_projet]
-Dernière modification : 2026-12-10 12:05 UTC
+Dernière modification : 2026-12-10 18:34 UTC
 """
 import atexit, json, mimetypes, os, re, shutil, subprocess, tempfile, sys, threading, time
 from urllib.request import Request, urlopen
@@ -15,7 +15,8 @@ DEFAULT = (HERE / "projet").resolve()               # projet par défaut
 CONF = HERE / "config.json"                         # mémorise le dernier projet ouvert
 ALLOWED = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}   # protège contre les pages web tierces
 STATIC = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js",
-          "/highlight.js": "highlight.js", "/style.css": "style.css", "/ai.js": "ai.js"}
+          "/highlight.js": "highlight.js", "/style.css": "style.css", "/ai.js": "ai.js",
+          "/git.js": "git.js"}
 MIME = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 TYPST = shutil.which("typst")
 SCAN_LIMIT = 5000                                   # nb max d'entrées listées (gros dossiers)
@@ -72,11 +73,16 @@ def scan():
         dn[:] = sorted(d for d in dn if not d.startswith("."))
         r = Path(root)
         dirs += [(r / d).relative_to(WORK).as_posix() for d in dn]
-        files += [(r / f).relative_to(WORK).as_posix() for f in sorted(fn) if not f.startswith(".")]
+        files += [(r / f).relative_to(WORK).as_posix() for f in sorted(fn)
+                  if not f.startswith(".") or f == ".gitignore"]
         n += len(dn) + len(fn)
         if n > SCAN_LIMIT:
             break
-    return {"root": str(WORK), "files": sorted(files), "dirs": sorted(dirs), "truncated": n > SCAN_LIMIT}
+    try:
+        g = git_status()
+    except Exception:                               # git bloqué / délai dépassé : pas de couleurs
+        g = None
+    return {"root": str(WORK), "files": sorted(files), "dirs": sorted(dirs), "truncated": n > SCAN_LIMIT, "git": g}
 
 
 def browse(path):
@@ -106,6 +112,134 @@ def run_typst(main, fmt, out):
     cmd = [TYPST, "compile", "--root", str(WORK), "--format", fmt, str(safe(main)), str(out)]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     return r.returncode, r.stderr
+
+
+# ---------- Git ----------
+GIT = shutil.which("git")
+GIT_ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0",       # jamais de demande de mot de passe bloquante
+           "GIT_SSH_COMMAND": "ssh -o BatchMode=yes", "GIT_OPTIONAL_LOCKS": "0"}
+GIT_LOCK = threading.Lock()                         # une seule action Git à la fois
+_prefix = {}                                        # projet -> chemin du projet dans le dépôt ("" ou "sous/dossier/")
+
+
+def git(*a, check=True, timeout=30):
+    """Lance git dans le projet ; lève une erreur lisible en cas d'échec."""
+    if not GIT:
+        raise RuntimeError("git introuvable (sudo apt install git)")
+    r = subprocess.run([GIT, "-C", str(WORK), *a], capture_output=True, text=True, timeout=timeout,
+                       env=GIT_ENV, stdin=subprocess.DEVNULL)
+    if check and r.returncode:
+        raise RuntimeError((r.stderr or r.stdout).strip() or f"git {a[0]} a échoué")
+    return r
+
+
+def git_status():
+    """État Git pour l'arborescence. files : {chemin: "M" modifié | "?" non suivi | "!" ignoré} ;
+    un fichier absent de files est suivi et non modifié. None si git n'est pas installé."""
+    if not GIT:
+        return None
+    r = git("status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--ignored=matching",
+            "--", ".", check=False, timeout=10)
+    if r.returncode:                                # pas un dépôt
+        _prefix.pop(WORK, None)
+        return {"repo": False}
+    if WORK not in _prefix:
+        _prefix[WORK] = git("rev-parse", "--show-prefix").stdout.strip()
+    pre = _prefix[WORK]
+    out = {"repo": True, "branch": "", "head": "", "upstream": "", "ahead": 0, "behind": 0, "files": {}}
+    toks = iter(r.stdout.split("\0"))
+    for t in toks:
+        if not t:
+            continue
+        if t.startswith("# branch."):               # en-têtes : commit, branche, amont, avance/retard
+            k, _, v = t[9:].partition(" ")
+            if k == "oid":
+                out["head"] = "" if v == "(initial)" else v[:7]
+            elif k == "head":
+                out["branch"] = "" if v == "(detached)" else v
+            elif k == "upstream":
+                out["upstream"] = v
+            elif k == "ab":
+                a, b = v.split()
+                out["ahead"], out["behind"] = int(a), -int(b)
+            continue
+        n = {"1": 8, "2": 9, "u": 10}.get(t[0])     # nb de champs avant le chemin
+        if n:
+            path, code = t.split(" ", n)[n], "M"
+            if t[0] == "2":
+                next(toks, None)                    # ancien chemin d'un renommage
+        elif t[0] in "?!":
+            path, code = t[2:], t[0]
+        else:
+            continue
+        path = path.rstrip("/")                     # dossier entier non suivi / ignoré
+        if path.startswith(pre):                    # chemins relatifs à la racine du dépôt -> au projet
+            out["files"][path[len(pre):]] = code
+    return out
+
+
+def last_line(r):
+    """Dernière ligne utile d'une sortie git (affichée dans la barre d'état)."""
+    lines = [l.strip() for l in (r.stdout + "\n" + r.stderr).splitlines() if l.strip()]
+    return lines[-1] if lines else ""
+
+
+def git_api(op, q, body):
+    """Actions du menu Git."""
+    with GIT_LOCK:
+        if op == "init":
+            git("init", "-b", "main")
+            return {"msg": "Dépôt initialisé"}
+        if op == "branches":                        # branches locales + distantes non récupérées
+            ref = lambda kind: git("for-each-ref", "--format=%(refname:short)", kind).stdout.split()
+            local = ref("refs/heads")
+            remote = sorted({b.split("/", 1)[1] for b in ref("refs/remotes")
+                             if "/" in b and not b.endswith("/HEAD")} - set(local))
+            cur = git("symbolic-ref", "--short", "-q", "HEAD", check=False).stdout.strip()
+            return {"current": cur, "local": local, "remote": remote}
+        if op == "log":                             # historique de toutes les branches
+            r = git("log", "--all", "--date-order", "-n", "300", "--date=format:%Y-%m-%d %H:%M",
+                    "--format=%H%x1f%h%x1f%ad%x1f%an%x1f%s%x1f%D", check=False)
+            keys = ("hash", "short", "date", "author", "subject", "refs")
+            return {"head": git("rev-parse", "HEAD", check=False).stdout.strip(),
+                    "commits": [dict(zip(keys, l.split("\x1f"))) for l in r.stdout.splitlines() if l]}
+        if op == "checkout":                        # branche, ou commit (HEAD détachée)
+            if q.get("detach"):
+                git("switch", "--detach", q["ref"])
+                return {"msg": "HEAD détachée sur " + q["ref"][:7]}
+            git("switch", q["ref"])
+            return {"msg": "Branche " + q["ref"]}
+        if op == "branch":                          # nouvelle branche depuis HEAD
+            git("switch", "-c", q["name"])
+            return {"msg": "Branche " + q["name"] + " créée"}
+        if op == "commit":                          # tout le projet : ajouts, modifications, suppressions
+            msg = body.decode("utf-8").strip()
+            if not msg:
+                raise RuntimeError("Message de commit vide")
+            git("add", "-A", "--", ".")
+            if git("diff", "--cached", "--quiet", check=False).returncode == 0:
+                raise RuntimeError("Aucune modification à valider")
+            return {"msg": last_line(git("commit", "-m", msg)) or "Commit effectué"}
+        if op == "pull":
+            return {"msg": last_line(git("pull", "--no-rebase", "--no-edit", timeout=120)) or "Pull effectué"}
+        if op == "push":
+            if git("rev-parse", "--abbrev-ref", "@{u}", check=False).returncode == 0:
+                return {"msg": last_line(git("push", timeout=120)) or "Push effectué"}
+            remotes = git("remote").stdout.split()  # première fois : crée la branche distante
+            if not remotes:
+                raise RuntimeError("Aucun dépôt distant : menu Git › Dépôt distant…")
+            br = git("symbolic-ref", "--short", "-q", "HEAD", check=False).stdout.strip()
+            if not br:
+                raise RuntimeError("HEAD détachée : changez de branche avant de pousser")
+            rem = "origin" if "origin" in remotes else remotes[0]
+            return {"msg": last_line(git("push", "-u", rem, br, timeout=120)) or "Push effectué"}
+        if op == "remote":                          # lit ou définit l'URL de "origin"
+            if q.get("url"):
+                exists = "origin" in git("remote").stdout.split()
+                git("remote", "set-url" if exists else "add", "origin", q["url"])
+                return {"msg": "Dépôt distant défini", "url": q["url"]}
+            return {"url": git("remote", "get-url", "origin", check=False).stdout.strip()}
+        raise RuntimeError("Action Git inconnue : " + op)
 
 
 # ---------- Assistant IA local (llama-server) ----------
@@ -381,11 +515,13 @@ class Handler(BaseHTTPRequestHandler):
                 ASSIST.state = "off"
                 ASSIST.stop()
                 return self.json(ASSIST.info())
+            if u.path.startswith("/api/git/"):              # menu Git
+                return self.json(git_api(u.path[9:], q, self.body() if method == "POST" else b""))
             if method == "POST" and u.path == "/api/ai/chat":
                 return self.json({"answer": ASSIST.chat(json.loads(self.body()).get("messages", []))})
             self.send(404, "Introuvable")
         except Exception as e:  # noqa
-            self.send(500, f"{type(e).__name__}: {e}")
+            self.send(500, str(e) if isinstance(e, RuntimeError) else f"{type(e).__name__}: {e}")
 
     do_GET = lambda s: s.route("GET")
     do_PUT = lambda s: s.route("PUT")

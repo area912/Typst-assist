@@ -1,10 +1,12 @@
-/* Dernière modification : 2026-12-10 12:05 UTC */
+/* Dernière modification : 2026-12-10 18:34 UTC */
 :root { --app:#eef0f6; --panel:#fff; --fg:#1f2430; --mut:#6b7280; --bd:#dfe2ea; --hov:#e9ebf2; --sel:#e4e7ef;
         --view:#e1e4ea; --cur:#f3f5fa; --gut:#a0a6b5; --ac:#239dad; --err:#cf222e;
+        --gc:#1a7f37; --gm:#0969da; --gu:#cf222e; --gi:#8c959f;
         --c:#6e7781; --r:#9a6700; --m:#8250df; --s:#1a7f1a; --h:#0550ae; --k:#d1242f; --f:#953800; --l:#116329; }
 @media (prefers-color-scheme: dark) {
   :root { --app:#14151a; --panel:#1d1e24; --fg:#e3e5ea; --mut:#8b92a1; --bd:#33363f; --hov:#2a2c35; --sel:#30333e;
           --view:#101114; --cur:#252730; --gut:#6b7180; --err:#ff7b72;
+          --gc:#3fb950; --gm:#58a6ff; --gu:#f85149; --gi:#6e7681;
           --c:#7d8590; --r:#e3b341; --m:#d2a8ff; --s:#7ee787; --h:#79c0ff; --k:#ff7b72; --f:#ffa657; --l:#a5d6a7; }
 }
 * { box-sizing: border-box; scrollbar-width: thin; }
@@ -24,6 +26,8 @@ button { font: inherit; color: var(--fg); cursor: pointer; }
 #tmenu button:hover, #tmenu button.on { background: var(--hov); }
 #crumb { margin-left: auto; display: flex; align-items: center; gap: 7px; color: var(--mut); white-space: nowrap; overflow: hidden; }
 #crumb b { color: var(--fg); }
+#gitbr { flex: none; margin: 0; border: 0; max-width: 220px; }
+#gitbr:hover { color: var(--fg); }
 
 /* Grille principale : rail | fichiers | poignée | éditeur | poignée | aperçu */
 #app { display: grid; min-height: 0;
@@ -72,6 +76,8 @@ button { font: inherit; color: var(--fg); cursor: pointer; }
 #files li .eyebtn:hover { background: var(--hov); opacity: 1; }
 #files li .eyebtn.on { opacity: 1; }
 #files .th { width: 16px; height: 16px; object-fit: cover; border-radius: 3px; background: #fff; }
+/* Statut Git des fichiers */
+.g-c { color: var(--gc); } .g-m { color: var(--gm); } .g-u { color: var(--gu); } .g-i { color: var(--gi); }
 #files li.over { background: rgba(35,157,173,.28); outline: 1px dashed var(--ac); outline-offset: -1px; }
 #files-panel.over { outline: 2px dashed var(--ac); outline-offset: -4px; }
 
@@ -116,6 +122,7 @@ button { font: inherit; color: var(--fg); cursor: pointer; }
         border: 1px solid var(--bd); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.25); }
 #menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 6px; white-space: pre; }
 #menu button:hover { background: var(--hov); }
+#menu button:disabled { color: var(--mut); cursor: default; background: none; }
 #menu hr { border: 0; border-top: 1px solid var(--bd); margin: 4px 0; }
 
 /* Dialogues */
@@ -125,9 +132,15 @@ dialog h2 { margin: 0 0 12px; font-size: 16px; }
 dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin: 0; }
 #pickpath { width: 100%; padding: 7px 9px; background: var(--app); color: var(--fg); border: 1px solid var(--bd);
             border-radius: 8px; font: 13px ui-monospace, Menlo, monospace; }
-#picklist { list-style: none; margin: 8px 0; padding: 0; height: 45vh; overflow: auto; border: 1px solid var(--bd); border-radius: 8px; }
-#picklist li { padding: 7px 10px; cursor: pointer; }
-#picklist li:hover { background: var(--hov); }
+#picklist, #gitlist { list-style: none; margin: 8px 0; padding: 0; height: 45vh; overflow: auto; border: 1px solid var(--bd); border-radius: 8px; }
+#picklist li, #gitlist li { padding: 7px 10px; cursor: pointer; }
+#picklist li:hover, #gitlist li:hover { background: var(--hov); }
+#gitlist li { display: flex; flex-direction: column; gap: 2px; }
+#gitlist b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#gitlist small { color: var(--mut); font-size: 12px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+#gitlist li.cur { background: var(--sel); cursor: default; }
+#gitlist li.cur b::after { content: "  ● actuel"; color: var(--ac); font-size: 12px; }
+#gitdlg h2 { margin-bottom: 8px; }
 #picklist li.typ::after { content: "  · .typ"; color: var(--ac); font-size: 12px; }
 #pickerr { color: var(--err); margin: 0 0 8px; min-height: 1.2em; }
 .help { margin: 0 0 14px; padding-left: 18px; line-height: 1.8; }

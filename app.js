@@ -1,11 +1,11 @@
 /* Logique client : menus, arborescence (auto-actualisée, glisser-déposer, clic-droit), projets, éditeur,
-   images, compilation live, export PDF, zoom, panneaux redimensionnables.
-   Dernière modification : 2026-12-10 12:05 UTC */
+   images, compilation live, export PDF, zoom, panneaux redimensionnables, couleurs Git.
+   Dernière modification : 2026-12-10 18:34 UTC */
 const $ = s => document.querySelector(s);
 const ed = $("#editor"), hl = $("#hl"), ln = $("#ln"), curEl = $("#curline"), prev = $("#preview"),
       logEl = $("#log"), listEl = $("#files"), side = $("#files-panel"), statusEl = $("#status"),
       menu = $("#menu"), crumbEl = $("#crumb"), appEl = $("#app");
-let files = [], dirs = [], root = null, sig = "", current = null, main = "main.typ";
+let files = [], dirs = [], gitSt = null, root = null, sig = "", current = null, main = "main.typ";
 let selDir = "", seq = 0, rseq = 0, timer = null, raf = 0, inflight = Promise.resolve(), dragging = null;
 const collapsed = new Set();                        // dossiers repliés
 
@@ -139,7 +139,7 @@ async function refresh(poll = false) {
     current = null; ed.value = ""; sync(); selDir = ""; collapsed.clear(); prev.replaceChildren();
     main = localStorage.getItem("typst-main:" + root) || "main.typ";
   }
-  files = d.files; dirs = d.dirs;
+  files = d.files; dirs = d.dirs; gitSt = d.git;
   const oldMain = main;
   if (!files.includes(main) && files.length) main = files.find(f => f.endsWith(".typ")) || files[0];
   if (selDir && !dirs.includes(selDir)) selDir = "";
@@ -162,6 +162,23 @@ function crumb() {                                  // fil d'Ariane : projet ›
     el.textContent = p; out.push(el);
   });
   crumbEl.replaceChildren(...out); crumbEl.title = root || "";
+  const gb = $("#gitbr"), g = gitSt;                 // pastille de branche Git
+  gb.hidden = !g?.repo;
+  if (g?.repo) gb.textContent = "⎇ " + (g.branch || "détachée " + g.head) +
+                                (g.ahead ? " ↑" + g.ahead : "") + (g.behind ? " ↓" + g.behind : "");
+}
+
+// ---------- Couleurs Git ----------
+// C suivi non modifié (vert), M modifié (bleu), ? non suivi (rouge), ! ignoré (gris)
+const GCLS = { C: "g-c", M: "g-m", "?": "g-u", "!": "g-i" };
+const GTIP = { C: "Git : à jour", M: "Git : modifié", "?": "Git : non suivi", "!": "Git : ignoré" };
+const gst = p => (Object.hasOwn(gitSt.files, p) ? gitSt.files[p] : null);
+function gitOf(path, isDir) {
+  if (!gitSt?.repo) return "";
+  for (let p = path; p; p = dirOf(p)) if (gst(p)) return gst(p);   // lui-même ou un dossier parent
+  if (!isDir) return "C";
+  const k = files.filter(f => f.startsWith(path + "/")).map(f => gitOf(f, false));   // dossier : résumé du contenu
+  return !k.length ? "" : k.includes("M") ? "M" : k.includes("?") ? "?" : k.every(x => x === "!") ? "!" : "C";
 }
 
 function renderTree() {
@@ -188,6 +205,8 @@ function row(path, isDir, depth) {
   const name = path.split("/").pop(), target = isDir ? path : dirOf(path);
   li.style.paddingLeft = 14 + depth * 16 + "px";
   label.textContent = name;
+  const gs = gitOf(path, isDir);
+  if (gs) { label.className = GCLS[gs]; label.title = GTIP[gs]; }
   if (isDir) {
     li.className = "dir" + (path === selDir ? " sel" : "");
     li.append(icon(collapsed.has(path) ? "folder" : "folder-open"), label);
@@ -245,7 +264,8 @@ function showMenu(x, y, items) {
   menu.replaceChildren(...items.map(it => {
     if (it === "-") return document.createElement("hr");
     const b = document.createElement("button");
-    b.textContent = it[0]; b.onclick = () => { hideMenu(); it[1](); };
+    b.textContent = it[0];
+    if (it[1]) b.onclick = () => { hideMenu(); it[1](); }; else b.disabled = true;   // sans action = information
     return b;
   }));
   menu.hidden = false;
