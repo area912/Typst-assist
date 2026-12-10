@@ -1,4 +1,4 @@
-/* Dernière modification : 2026-12-09 22:55 UTC */
+/* Dernière modification : 2026-12-10 12:05 UTC */
 :root { --app:#eef0f6; --panel:#fff; --fg:#1f2430; --mut:#6b7280; --bd:#dfe2ea; --hov:#e9ebf2; --sel:#e4e7ef;
         --view:#e1e4ea; --cur:#f3f5fa; --gut:#a0a6b5; --ac:#239dad; --err:#cf222e;
         --c:#6e7781; --r:#9a6700; --m:#8250df; --s:#1a7f1a; --h:#0550ae; --k:#d1242f; --f:#953800; --l:#116329; }
@@ -29,7 +29,11 @@ button { font: inherit; color: var(--fg); cursor: pointer; }
 #app { display: grid; min-height: 0;
        grid-template-columns: 56px var(--wf, 260px) 10px minmax(0, 1fr) 10px var(--wp, 520px); }
 #app.nofiles { grid-template-columns: 56px 0 0 minmax(0, 1fr) 10px var(--wp, 520px); }
-#app.nofiles #files-panel, #app.nofiles #grip1 { visibility: hidden; }
+#app.nofiles #files-panel, #app.nofiles #ai-panel, #app.nofiles #grip1 { visibility: hidden; }
+/* Placement explicite : fichiers et assistant partagent la colonne 2 */
+#rail { grid-area: 1 / 1; } #files-panel, #ai-panel { grid-area: 1 / 2; } #grip1 { grid-area: 1 / 3; }
+#editor-col { grid-area: 1 / 4; } #grip2 { grid-area: 1 / 5; } #preview-col { grid-area: 1 / 6; }
+#app[data-side="ai"] #files-panel, #app:not([data-side="ai"]) #ai-panel { display: none; }
 .grip { cursor: col-resize; position: relative; touch-action: none; }
 .grip::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 22px; transform: translate(-50%, -50%);
                background: radial-gradient(circle, var(--gut) 1px, transparent 1.4px) 0 0 / 4px 6px; }
@@ -128,3 +132,38 @@ dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin: 0; }
 #pickerr { color: var(--err); margin: 0 0 8px; min-height: 1.2em; }
 .help { margin: 0 0 14px; padding-left: 18px; line-height: 1.8; }
 kbd { border: 1px solid var(--bd); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font: 12px ui-monospace, Menlo, monospace; }
+
+/* Assistant IA */
+#ai-panel { background: var(--panel); border-radius: 10px 10px 0 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+#ai-panel .ph h2 { margin: 0; }
+.pill { margin-right: auto; min-width: 0; font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--hov);
+        color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill.ready { color: var(--s); } .pill.loading { color: var(--r); } .pill.error { color: var(--err); cursor: help; }
+#aimsgs { flex: 1; min-height: 0; overflow: auto; padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+.msg { line-height: 1.45; overflow-wrap: anywhere; }
+.msg.u { align-self: flex-end; max-width: 90%; padding: 7px 10px; border-radius: 10px 10px 2px 10px; background: var(--sel); white-space: pre-wrap; }
+.msg .p { white-space: pre-wrap; margin: 0 0 8px; }
+.msg.hint { color: var(--mut); font-size: 13px; }
+.msg.wait { color: var(--mut); animation: pulse 1.2s infinite; }
+.msg.err { color: var(--err); white-space: pre-wrap; }
+@keyframes pulse { 50% { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .msg.wait { animation: none; } }
+.code { border: 1px solid var(--bd); border-radius: 8px; margin: 0 0 8px; overflow: hidden; }
+.code pre { margin: 0; padding: 8px 10px; overflow: auto; background: var(--app); font: 12px/1.5 "JetBrains Mono", ui-monospace, Menlo, monospace; }
+.code .bar { display: flex; justify-content: flex-end; gap: 4px; padding: 3px; border-top: 1px solid var(--bd); }
+.code .bar button { border: 0; background: none; padding: 3px 9px; border-radius: 6px; font-size: 12px; }
+.code .bar button:hover { background: var(--hov); }
+#aibox { border-top: 1px solid var(--bd); padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+#aiin { width: 100%; min-height: 60px; resize: vertical; padding: 8px; border: 1px solid var(--bd); border-radius: 8px;
+        background: var(--app); color: var(--fg); font: inherit; }
+#aibox .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--mut); }
+:focus-visible { outline: 2px solid var(--ac); outline-offset: 1px; }
+
+/* Dialogue de configuration */
+.form { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: center; margin: 0 0 12px; font-size: 13px; }
+.form input:not([type=checkbox]), .form select { width: 100%; padding: 6px 8px; border: 1px solid var(--bd); border-radius: 8px;
+        background: var(--app); color: var(--fg); font: inherit; }
+.form small { grid-column: 2; margin-top: -4px; color: var(--mut); }
+.form small:empty { display: none; }
+.form .bad { color: var(--err); }
+#cferr { color: var(--err); margin: 0 0 8px; min-height: 1.2em; white-space: pre-wrap; font-size: 13px; }

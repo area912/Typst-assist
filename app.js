@@ -1,6 +1,6 @@
 /* Logique client : menus, arborescence (auto-actualisée, glisser-déposer, clic-droit), projets, éditeur,
    images, compilation live, export PDF, zoom, panneaux redimensionnables.
-   Dernière modification : 2026-12-10 07:35 UTC */
+   Dernière modification : 2026-12-10 12:05 UTC */
 const $ = s => document.querySelector(s);
 const ed = $("#editor"), hl = $("#hl"), ln = $("#ln"), curEl = $("#curline"), prev = $("#preview"),
       logEl = $("#log"), listEl = $("#files"), side = $("#files-panel"), statusEl = $("#status"),
@@ -283,7 +283,7 @@ const TOP = {
                "-", ["Exporter en PDF", exportPdf]],
   edit: () => [["Annuler", () => cmd("undo")], ["Rétablir", () => cmd("redo")], "-",
                ["Tout sélectionner", () => { ed.focus(); ed.select(); }]],
-  view: () => [[(filesOn() ? "✓ " : "    ") + "Arborescence", toggleFiles], "-", ["Zoom avant", () => zoomBy(.1)],
+  view: () => [[(filesOn() && appEl.dataset.side === "files" ? "✓ " : "    ") + "Arborescence", toggleFiles], "-", ["Zoom avant", () => zoomBy(.1)],
                ["Zoom arrière", () => zoomBy(-.1)], ["Zoom 100 %", () => setZoom(1)]],
   help: () => [["Raccourcis et astuces", () => $("#help").showModal()]],
 };
@@ -299,12 +299,15 @@ document.querySelectorAll("#tmenu button").forEach(b => {
 });
 
 // ---------- Rail, panneaux redimensionnables, zoom ----------
-function toggleFiles() {
-  appEl.classList.toggle("nofiles");
-  localStorage.setItem("typst-nofiles", filesOn() ? "" : "1");
-  $("#railfiles").classList.toggle("on", filesOn());
+// La colonne latérale affiche soit l'arborescence ("files"), soit l'assistant ("ai").
+function setSide(name, visible) {
+  appEl.dataset.side = name; appEl.classList.toggle("nofiles", !visible);
+  localStorage.setItem("typst-nofiles", visible ? "" : "1");
+  document.querySelectorAll("#rail [data-side]").forEach(b => b.classList.toggle("on", visible && b.dataset.side === name));
 }
-if (localStorage.getItem("typst-nofiles")) { appEl.classList.add("nofiles"); $("#railfiles").classList.remove("on"); }
+const showSide = name => setSide(name, !(filesOn() && appEl.dataset.side === name));   // re-clic = masquer
+const toggleFiles = () => showSide("files");
+setSide("files", !localStorage.getItem("typst-nofiles"));
 $("#railfiles").onclick = toggleFiles;
 $("#railhelp").onclick = () => $("#help").showModal();
 $("#back").onclick = () => openPicker();

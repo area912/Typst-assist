@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Mini-serveur local pour l'IDE Typst hors-ligne. Dépendances : Python 3 + CLI `typst`.
 Usage : python3 server.py [dossier_du_projet]
-Dernière modification : 2026-12-09 22:41 UTC
+Dernière modification : 2026-12-10 12:05 UTC
 """
-import json, mimetypes, os, shutil, subprocess, tempfile, sys
+import atexit, json, mimetypes, os, re, shutil, subprocess, tempfile, sys, threading, time
+from urllib.request import Request, urlopen
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -14,7 +15,7 @@ DEFAULT = (HERE / "projet").resolve()               # projet par défaut
 CONF = HERE / "config.json"                         # mémorise le dernier projet ouvert
 ALLOWED = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}   # protège contre les pages web tierces
 STATIC = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js",
-          "/highlight.js": "highlight.js", "/style.css": "style.css"}
+          "/highlight.js": "highlight.js", "/style.css": "style.css", "/ai.js": "ai.js"}
 MIME = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 TYPST = shutil.which("typst")
 SCAN_LIMIT = 5000                                   # nb max d'entrées listées (gros dossiers)
@@ -107,6 +108,178 @@ def run_typst(main, fmt, out):
     return r.returncode, r.stderr
 
 
+# ---------- Assistant IA local (llama-server) ----------
+AI_CONF = HERE / "ai.json"                          # configuration de l'IA
+LLAMA_LOG = HERE / "llama.log"                      # sortie de llama-server (diagnostic)
+MODELS = {                                          # clé -> (nom affiché, fichier GGUF par défaut)
+    "qwen2.5-coder-1.5b": ("Qwen2.5-Coder-1.5B", "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"),
+    "qwen3.5-2b": ("Qwen3.5-2B", "Qwen3.5-2B-Q4_K_M.gguf"),
+}
+AI_DEFAULT = {"enabled": False, "model": "qwen2.5-coder-1.5b",
+              "paths": {k: str(HERE / "models" / f) for k, (_, f) in MODELS.items()},
+              "llama": "llama-server", "port": 8081,
+              "ngl": 99,          # couches sur GPU (0 = CPU seul)
+              "idle": 10,         # minutes d'inactivité avant déchargement (0 = jamais)
+              "ctx": 4096, "threads": 4, "temp": 0.3, "max_tokens": 1024, "kv8": True}
+SYSTEM = """Tu es un assistant expert du langage Typst, intégré à un éditeur. L'utilisateur débute en Typst.
+Réponds en français, brièvement et simplement. Donne du code Typst valide dans un bloc ```typst.
+N'utilise jamais de syntaxe LaTeX (pas de \\begin, \\section, \\frac…).
+Rappels Typst : titres `= Titre`, `== Sous-titre` ; *gras* ; _italique_ ; listes `- ` et `+ ` ;
+maths `$x^2$` ou `$ ... $` en bloc ; réglages `#set text(lang: "fr")` ; règles `#show heading: ...` ;
+variables `#let` ; image `#image("/images/a.png", width: 80%)` ; tableau `#table(columns: 2, [a], [b])` ;
+label `<fig>` et référence `@fig`. Si tu n'es pas sûr, dis-le."""
+
+
+class AI:
+    def __init__(self):
+        self.conf = json.loads(json.dumps(AI_DEFAULT))
+        try:
+            d = json.loads(AI_CONF.read_text())
+            self.conf.update({k: v for k, v in d.items() if k in AI_DEFAULT and k != "paths"})
+            self.conf["paths"].update(d.get("paths", {}))
+        except Exception:
+            pass
+        self.proc, self.state, self.error, self.last, self.busy = None, "off", "", 0.0, 0
+        self.lock, self.cnt = threading.RLock(), threading.Lock()
+        threading.Thread(target=self.watchdog, daemon=True).start()
+
+    base = property(lambda s: f"http://127.0.0.1:{s.conf['port']}")
+
+    def args(self):
+        """Ligne de commande de llama-server selon la configuration."""
+        c = self.conf
+        a = [shutil.which(os.path.expanduser(c["llama"])) or c["llama"],
+             "-m", os.path.expanduser(c["paths"][c["model"]]), "--host", "127.0.0.1", "--port", str(c["port"]),
+             "-ngl", str(c["ngl"]), "-c", str(c["ctx"]), "-t", str(c["threads"])]
+        if c["kv8"]:                                # cache KV 8 bits (moins de VRAM)
+            a += ["-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"]
+        return a
+
+    def info(self):
+        c = self.conf
+        return {"conf": c, "state": self.state, "error": self.error,
+                "models": {k: v[0] for k, v in MODELS.items()},
+                "exists": {k: Path(p).expanduser().is_file() for k, p in c["paths"].items()},
+                "llama_ok": bool(shutil.which(os.path.expanduser(c["llama"])))}
+
+    def save(self):
+        try:
+            AI_CONF.write_text(json.dumps(self.conf, indent=2))
+        except OSError:
+            pass
+
+    def update(self, d):
+        """Applique une nouvelle configuration ; décharge si les réglages de lancement changent."""
+        with self.lock:
+            old = self.args()
+            c = self.conf
+            for k, t, lo in (("ngl", int, 0), ("ctx", int, 512), ("threads", int, 1),
+                             ("max_tokens", int, 64), ("idle", float, 0), ("temp", float, 0)):
+                if k in d:
+                    c[k] = max(lo, t(d[k]))
+            for k in ("enabled", "kv8"):
+                if k in d:
+                    c[k] = bool(d[k])
+            if d.get("model") in MODELS:
+                c["model"] = d["model"]
+            if d.get("llama"):
+                c["llama"] = str(d["llama"]).strip()
+            c["paths"].update({k: str(v).strip() for k, v in d.get("paths", {}).items() if k in MODELS})
+            self.save()
+            if not c["enabled"] or old != self.args():
+                self.stop()
+
+    def fail(self, msg):
+        self.state, self.error = "error", msg
+        raise RuntimeError(msg)
+
+    def load(self):
+        """Démarre llama-server (si besoin) et attend qu'il soit prêt."""
+        with self.lock:
+            if not self.conf["enabled"]:
+                raise RuntimeError("Assistant désactivé (menu AI › Enable)")
+            if self.proc and self.proc.poll() is None and self.state == "ready":
+                return
+            self.stop()
+            a = self.args()
+            if not shutil.which(a[0]):
+                self.fail(f"llama-server introuvable : {self.conf['llama']}")
+            if not Path(a[2]).is_file():
+                self.fail(f"Modèle introuvable : {a[2]}")
+            self.proc = subprocess.Popen(a, stdout=open(LLAMA_LOG, "w"), stderr=subprocess.STDOUT,
+                                         stdin=subprocess.DEVNULL)
+            self.state, self.error, t0 = "loading", "", time.time()
+            while time.time() - t0 < 300:           # /health renvoie 200 quand le modèle est chargé
+                if self.proc.poll() is not None:
+                    tail = LLAMA_LOG.read_text(errors="replace").splitlines()[-8:]
+                    self.proc = None
+                    self.fail("llama-server s'est arrêté :\n" + "\n".join(tail))
+                try:
+                    with urlopen(self.base + "/health", timeout=2) as r:
+                        if r.status == 200:
+                            break
+                except Exception:
+                    pass
+                time.sleep(0.5)
+            else:
+                self.stop()
+                self.fail("Délai de chargement dépassé")
+            self.state, self.last = "ready", time.time()
+
+    def stop(self):
+        """Décharge le modèle (libère RAM et VRAM)."""
+        with self.lock:
+            if self.proc and self.proc.poll() is None:
+                self.proc.terminate()
+                try:
+                    self.proc.wait(10)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+            self.proc = None
+            if self.state != "error":
+                self.state = "off"
+
+    def watchdog(self):
+        """Déchargement automatique après inactivité ; détecte un arrêt inattendu."""
+        while True:
+            time.sleep(10)
+            if not self.lock.acquire(blocking=False):
+                continue
+            try:
+                if self.proc and self.proc.poll() is not None and self.state == "ready":
+                    self.proc, self.state, self.error = None, "error", "llama-server s'est arrêté"
+                idle = self.conf["idle"] * 60
+                if self.proc and self.state == "ready" and not self.busy and idle and time.time() - self.last > idle:
+                    self.stop()
+            finally:
+                self.lock.release()
+
+    def chat(self, messages):
+        """Envoie la conversation (avec le prompt système) et renvoie la réponse."""
+        msgs = [{"role": m["role"], "content": str(m["content"])} for m in messages
+                if isinstance(m, dict) and m.get("role") in ("user", "assistant")][-9:]
+        with self.cnt:
+            self.busy += 1
+        try:
+            self.load()
+            c = self.conf
+            body = {"messages": [{"role": "system", "content": SYSTEM}] + msgs, "temperature": c["temp"],
+                    "max_tokens": c["max_tokens"], "chat_template_kwargs": {"enable_thinking": False}}
+            req = Request(self.base + "/v1/chat/completions", data=json.dumps(body).encode(),
+                          headers={"Content-Type": "application/json"})
+            with urlopen(req, timeout=600) as r:
+                txt = json.load(r)["choices"][0]["message"].get("content") or ""
+            return re.sub(r"<think>[\s\S]*?</think>\s*", "", txt).strip()   # retire un éventuel raisonnement
+        finally:
+            with self.cnt:
+                self.busy -= 1
+            self.last = time.time()
+
+
+ASSIST = AI()
+atexit.register(ASSIST.stop)                        # ne laisse pas llama-server tourner après l'IDE
+
+
 class Handler(BaseHTTPRequestHandler):
     def send(self, code=200, body=b"", ctype="text/plain; charset=utf-8", extra=None):
         if isinstance(body, str):
@@ -196,6 +369,20 @@ class Handler(BaseHTTPRequestHandler):
                 name = Path(q["main"]).stem + ".pdf"
                 return self.send(200, data, "application/pdf",
                                  {"Content-Disposition": f'attachment; filename="{name}"'})
+            if u.path == "/api/ai/config":                 # configuration et état de l'IA
+                if method == "POST":
+                    ASSIST.update(json.loads(self.body()))
+                return self.json(ASSIST.info())
+            if method == "POST" and u.path == "/api/ai/load":
+                ASSIST.load()
+                return self.json(ASSIST.info())
+            if method == "POST" and u.path == "/api/ai/unload":
+                ASSIST.error = ""
+                ASSIST.state = "off"
+                ASSIST.stop()
+                return self.json(ASSIST.info())
+            if method == "POST" and u.path == "/api/ai/chat":
+                return self.json({"answer": ASSIST.chat(json.loads(self.body()).get("messages", []))})
             self.send(404, "Introuvable")
         except Exception as e:  # noqa
             self.send(500, f"{type(e).__name__}: {e}")
@@ -216,4 +403,7 @@ if __name__ == "__main__":
     if WORK == DEFAULT and not any(WORK.iterdir()):
         (WORK / "main.typ").write_text(SAMPLE, encoding="utf-8")
     print(f"IDE Typst : http://{HOST}:{PORT}   (projet : {WORK})")
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    try:
+        ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    except KeyboardInterrupt:
+        pass
