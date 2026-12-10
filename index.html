@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Dernière modification : 2026-12-09 22:41 UTC -->
+<!-- Dernière modification : 2026-12-09 22:55 UTC -->
 <html lang="fr">
 <head>
   <meta charset="utf-8">
@@ -8,38 +8,132 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header>
-    <h1>Typst IDE</h1>
-    <button id="filemenu">Fichier ▾</button>
-    <span id="proj"></span>
-    <button id="new" title="Chemin avec dossiers accepté, ex. chapitres/intro.typ">+ Fichier</button>
-    <button id="newdir">+ Dossier</button>
-    <button id="img" title="Ajouter des images (ou glisser-déposer / coller dans l'éditeur)">🖼 Image</button>
-    <button id="setmain" title="Définir le fichier ouvert comme fichier principal">★ Principal</button>
-    <button id="pdf">Exporter PDF</button>
-    <span id="status"></span>
-    <input type="file" id="imgin" accept="image/*" multiple hidden>
+  <!-- Icônes (contour 16×16) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 1.8h5l3 3v9.4H4z"/><path d="M9 1.8v3h3"/></symbol>
+    <symbol id="i-file-plus" viewBox="0 0 16 16"><path d="M4 1.8h5l3 3v9.4H4z"/><path d="M9 1.8v3h3M8 8v4M6 10h4"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 3.5h4l1.5 1.6H14V13H2z"/></symbol>
+    <symbol id="i-folder-open" viewBox="0 0 16 16"><path d="M2 13V3.5h4l1.5 1.6H13V7"/><path d="M2 13l1.9-5.9H15L13 13z"/></symbol>
+    <symbol id="i-folder-plus" viewBox="0 0 16 16"><path d="M2 3.5h4l1.5 1.6H14V13H2z"/><path d="M8 7.5v3.5M6.25 9.25h3.5"/></symbol>
+    <symbol id="i-chev-down" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
+    <symbol id="i-chev-left" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 16 16"><path d="M8 11V3M5 6l3-3 3 3M3 13h10"/></symbol>
+    <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 3v8M5 8l3 3 3-3M3 13h10"/></symbol>
+    <symbol id="i-files" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="3" rx=".6"/><path d="M3 6v7h10V6M6.5 9h3"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.5 8s2.3-4.5 6.5-4.5S14.5 8 14.5 8s-2.3 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 16 16"><path d="M2 6.8C3.4 9 5.5 10 8 10s4.6-1 6-3.2"/></symbol>
+    <symbol id="i-list" viewBox="0 0 16 16"><path d="M6 4h8M6 8h8M6 12h8"/><circle cx="2.8" cy="4" r=".6"/><circle cx="2.8" cy="8" r=".6"/><circle cx="2.8" cy="12" r=".6"/></symbol>
+    <symbol id="i-olist" viewBox="0 0 16 16"><path d="M6 4h8M6 8h8M6 12h8"/><path d="M2 3.2l.9-.5v3M1.9 8.9h1.6L1.9 11h1.8" stroke-width="1"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 16 16"><path d="M3.5 8h9"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M3.5 8h9M8 3.5v9"/></symbol>
+    <symbol id="i-help" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="M6.2 6.3a1.9 1.9 0 1 1 2.7 1.7c-.6.3-.9.7-.9 1.4M8 11.6v.1"/></symbol>
+  </svg>
+
+  <!-- Barre de menus -->
+  <header id="bar">
+    <button class="ib" id="back" title="Ouvrir un projet"><svg class="ic"><use href="#i-chev-left"/></svg></button>
+    <strong class="brand">Typst</strong>
+    <nav id="tmenu">
+      <button data-m="file">Fichier</button><button data-m="edit">Édition</button>
+      <button data-m="view">Affichage</button><button data-m="help">Aide</button>
+    </nav>
+    <div id="crumb"></div>
   </header>
-  <main>
-    <aside><ul id="files"></ul></aside>
-    <div id="edwrap">
-      <pre id="hl" aria-hidden="true"></pre>
-      <textarea id="editor" wrap="off" spellcheck="false" placeholder="Ouvrez un fichier…"></textarea>
-    </div>
-    <section id="preview"></section>
-  </main>
-  <pre id="log" hidden></pre>
+
+  <div id="app">
+    <!-- Rail d'icônes -->
+    <nav id="rail">
+      <button class="ib big on" id="railfiles" title="Arborescence"><svg class="ic"><use href="#i-files"/></svg></button>
+      <span class="sp"></span>
+      <button class="ib big" id="railhelp" title="Aide"><svg class="ic"><use href="#i-help"/></svg></button>
+      <div class="mark">Typst</div>
+    </nav>
+
+    <!-- Panneau Fichiers -->
+    <aside id="files-panel">
+      <div class="ph">
+        <h2>Fichiers</h2>
+        <div class="grp">
+          <button id="new" title="Nouveau fichier (chemin avec dossiers accepté)"><svg class="ic"><use href="#i-file-plus"/></svg></button>
+          <button id="newdir" title="Nouveau dossier"><svg class="ic"><use href="#i-folder-plus"/></svg></button>
+          <button id="more" title="Plus d'actions"><svg class="ic"><use href="#i-chev-down"/></svg></button>
+        </div>
+        <button class="btn sq" id="imgbtn" title="Importer des images"><svg class="ic"><use href="#i-upload"/></svg></button>
+      </div>
+      <ul id="files"></ul>
+    </aside>
+    <div class="grip" id="grip1"></div>
+
+    <!-- Éditeur -->
+    <section id="editor-col">
+      <div class="tb" id="etb">
+        <div class="grp">
+          <button data-act="bold" title="Gras (Ctrl+B)"><b>B</b></button>
+          <button data-act="italic" title="Italique (Ctrl+I)"><i>I</i></button>
+          <button data-act="underline" title="Souligné (Ctrl+U)"><u>U</u></button>
+        </div>
+        <div class="grp">
+          <button data-act="heading" title="Titre (cycle des niveaux)">H</button>
+          <button data-act="bullets" title="Liste à puces"><svg class="ic"><use href="#i-list"/></svg></button>
+          <button data-act="numbers" title="Liste numérotée"><svg class="ic"><use href="#i-olist"/></svg></button>
+          <button data-act="math" title="Formule">Σ</button>
+          <button data-act="code" title="Code">&lt;&gt;</button>
+          <button data-act="ref" title="Référence">@</button>
+        </div>
+      </div>
+      <div id="edwrap">
+        <div id="curline"></div>
+        <pre id="ln" aria-hidden="true"></pre>
+        <pre id="hl" aria-hidden="true"></pre>
+        <textarea id="editor" wrap="off" spellcheck="false" placeholder="Ouvrez un fichier…"></textarea>
+      </div>
+      <pre id="log" hidden></pre>
+    </section>
+    <div class="grip" id="grip2"></div>
+
+    <!-- Aperçu -->
+    <section id="preview-col">
+      <div class="tb">
+        <button class="btn" id="pdf" title="Exporter en PDF"><svg class="ic"><use href="#i-download"/></svg> PDF</button>
+        <span id="status"></span>
+        <div class="grp zoom">
+          <button id="zout" title="Zoom arrière"><svg class="ic"><use href="#i-minus"/></svg></button>
+          <button id="zval" title="Revenir à 100 % (Ctrl + molette pour zoomer)">100%</button>
+          <button id="zin" title="Zoom avant"><svg class="ic"><use href="#i-plus"/></svg></button>
+        </div>
+      </div>
+      <div id="preview"></div>
+    </section>
+  </div>
+
+  <input type="file" id="imgin" accept="image/*" multiple hidden>
   <div id="menu" hidden></div>
+
   <dialog id="picker">
     <h2>Ouvrir un projet</h2>
     <input id="pickpath" spellcheck="false" title="Entrée pour naviguer vers ce chemin">
     <ul id="picklist"></ul>
     <p id="pickerr"></p>
     <div class="row">
-      <button id="pickcancel">Annuler</button>
-      <button id="pickopen" class="primary">Ouvrir ce dossier</button>
+      <button class="btn" id="pickcancel">Annuler</button>
+      <button class="btn primary" id="pickopen">Ouvrir ce dossier</button>
     </div>
   </dialog>
+
+  <dialog id="help">
+    <h2>Aide</h2>
+    <ul class="help">
+      <li><kbd>Ctrl</kbd>+<kbd>S</kbd> recompiler · <kbd>Tab</kbd> indenter</li>
+      <li><kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd> gras, italique, souligné</li>
+      <li><kbd>Ctrl</kbd> + molette sur l'aperçu : zoom</li>
+      <li>Clic droit dans l'arborescence : renommer, supprimer, créer…</li>
+      <li>Glisser-déposer pour déplacer fichiers et dossiers</li>
+      <li>Images : bouton d'import, glisser-déposer ou coller dans l'éditeur</li>
+      <li>L'œil désigne le fichier principal (compilé) ; cliquez pour changer</li>
+    </ul>
+    <form method="dialog" class="row"><button class="btn primary">Fermer</button></form>
+  </dialog>
+
   <script src="/highlight.js"></script>
   <script src="/app.js"></script>
 </body>

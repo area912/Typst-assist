@@ -1,9 +1,10 @@
-/* Logique client : arborescence (auto-actualisée, glisser-déposer, clic-droit), projets, éditeur, images,
-   compilation live, export PDF.
-   Dernière modification : 2026-12-09 22:41 UTC */
+/* Logique client : menus, arborescence (auto-actualisée, glisser-déposer, clic-droit), projets, éditeur,
+   images, compilation live, export PDF, zoom, panneaux redimensionnables.
+   Dernière modification : 2026-12-10 07:35 UTC */
 const $ = s => document.querySelector(s);
-const ed = $("#editor"), hl = $("#hl"), prev = $("#preview"), logEl = $("#log"), listEl = $("#files"),
-      side = $("aside"), statusEl = $("#status"), menu = $("#menu"), projEl = $("#proj");
+const ed = $("#editor"), hl = $("#hl"), ln = $("#ln"), curEl = $("#curline"), prev = $("#preview"),
+      logEl = $("#log"), listEl = $("#files"), side = $("#files-panel"), statusEl = $("#status"),
+      menu = $("#menu"), crumbEl = $("#crumb"), appEl = $("#app");
 let files = [], dirs = [], root = null, sig = "", current = null, main = "main.typ";
 let selDir = "", seq = 0, rseq = 0, timer = null, raf = 0, inflight = Promise.resolve(), dragging = null;
 const collapsed = new Set();                        // dossiers repliés
@@ -20,14 +21,28 @@ async function api(u, opt) {
   if (!r.ok) throw new Error(await r.text());
   return r;
 }
+function icon(name, cls = "") {                     // icône du sprite défini dans index.html
+  const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), u = document.createElementNS(ns, "use");
+  s.setAttribute("class", "ic " + cls); u.setAttribute("href", "#i-" + name); s.append(u);
+  return s;
+}
 
-// ---------- Éditeur : couche colorée + parenthèse liée ----------
+// ---------- Éditeur : couche colorée, numéros de ligne, ligne courante, parenthèse liée ----------
+const LH = 18, PADY = 8;                            // doivent correspondre au CSS (line-height, padding)
+let lines = 0, curLine = 1;
+function syncScroll() {
+  hl.scrollTop = ln.scrollTop = ed.scrollTop; hl.scrollLeft = ed.scrollLeft;
+  curEl.style.transform = `translateY(${PADY + (curLine - 1) * LH - ed.scrollTop}px)`;
+}
 function sync() {
   raf = 0;
   const t = ed.value, a = ed.selectionStart;
   const marks = a === ed.selectionEnd && document.activeElement === ed ? matchBracket(t, a) : [];
   hl.innerHTML = highlight(t, marks);
-  hl.scrollTop = ed.scrollTop; hl.scrollLeft = ed.scrollLeft;
+  const n = t.split("\n").length;
+  if (n !== lines) { lines = n; ln.textContent = Array.from({ length: n }, (_, i) => i + 1).join("\n"); }
+  curLine = t.slice(0, a).split("\n").length;
+  syncScroll();
 }
 const scheduleSync = () => { if (!raf) raf = requestAnimationFrame(sync); };
 function onInput() { scheduleSync(); clearTimeout(timer); timer = setTimeout(compile, 400); }
@@ -35,7 +50,7 @@ function onInput() { scheduleSync(); clearTimeout(timer); timer = setTimeout(com
 ed.addEventListener("input", onInput);
 ["keyup", "mouseup", "focus", "blur"].forEach(ev => ed.addEventListener(ev, scheduleSync));
 document.addEventListener("selectionchange", () => { if (document.activeElement === ed) scheduleSync(); });
-ed.addEventListener("scroll", () => { hl.scrollTop = ed.scrollTop; hl.scrollLeft = ed.scrollLeft; });
+ed.addEventListener("scroll", syncScroll);
 
 // ---------- Fermeture automatique ----------
 const OPEN = { "(": ")", "[": "]", "{": "}", '"': '"' };
@@ -69,11 +84,41 @@ function autoClose(e) {
   }
   return false;
 }
+
+// ---------- Barre d'outils de l'éditeur (syntaxe Typst) ----------
+function wrapSel(a, b) {                            // entoure la sélection
+  ed.focus();
+  const s = ed.selectionStart, e = ed.selectionEnd, sel = ed.value.slice(s, e);
+  ins(a + sel + b); ed.setSelectionRange(s + a.length, s + a.length + sel.length); scheduleSync();
+}
+function editLines(fn) {                            // transforme chaque ligne touchée par la sélection
+  ed.focus();
+  const v = ed.value, a = ed.selectionStart;
+  const s = a === 0 ? 0 : v.lastIndexOf("\n", a - 1) + 1;
+  let e = v.indexOf("\n", ed.selectionEnd); if (e < 0) e = v.length;
+  const out = v.slice(s, e).split("\n").map(fn).join("\n");
+  ed.setSelectionRange(s, e); ins(out); ed.setSelectionRange(s, s + out.length); scheduleSync();
+}
+const togglePrefix = p => editLines(l => (l.startsWith(p) ? l.slice(p.length) : p + l));
+const ACTIONS = {
+  bold: () => wrapSel("*", "*"), italic: () => wrapSel("_", "_"), underline: () => wrapSel("#underline[", "]"),
+  heading: () => editLines(l => { const n = (/^(=+) /.exec(l) || [])[1]?.length || 0; return n === 0 ? "= " + l : n >= 3 ? l.slice(n + 1) : "=" + l; }),
+  bullets: () => togglePrefix("- "), numbers: () => togglePrefix("+ "),
+  math: () => wrapSel("$", "$"),
+  code: () => (ed.value.slice(ed.selectionStart, ed.selectionEnd).includes("\n") ? wrapSel("```\n", "\n```") : wrapSel("`", "`")),
+  ref: () => { ed.focus(); ins("@"); },
+};
+$("#etb").addEventListener("mousedown", e => e.preventDefault());   // garde le focus et la sélection
+$("#etb").addEventListener("click", e => { const b = e.target.closest("button"); if (b && current) ACTIONS[b.dataset.act](); });
+
 ed.addEventListener("keydown", e => {
+  const mod = (e.ctrlKey || e.metaKey) && !e.altKey, k = e.key.toLowerCase();
   if (e.key === "Tab") {
     e.preventDefault(); document.execCommand("insertText", false, "  ");
-  } else if ((e.ctrlKey || e.metaKey) && e.key === "s") {
+  } else if (mod && k === "s") {
     e.preventDefault(); clearTimeout(timer); compile();
+  } else if (mod && "biu".includes(k) && k.length === 1) {
+    e.preventDefault(); ACTIONS[{ b: "bold", i: "italic", u: "underline" }[k]]();
   } else autoClose(e);
 });
 function insertAtCursor(text) {
@@ -90,7 +135,7 @@ async function refresh(poll = false) {
   if (poll && s === sig) return files;
   const changed = s !== sig; sig = s;
   if (d.root !== root) {                            // autre projet : on repart de zéro
-    root = d.root; projEl.textContent = root.split("/").pop() || root; projEl.title = root;
+    root = d.root;
     current = null; ed.value = ""; sync(); selDir = ""; collapsed.clear(); prev.replaceChildren();
     main = localStorage.getItem("typst-main:" + root) || "main.typ";
   }
@@ -106,6 +151,17 @@ async function refresh(poll = false) {
   renderTree();
   if (poll && changed && (gone || main !== oldMain)) compile();
   return files;
+}
+
+function crumb() {                                  // fil d'Ariane : projet › dossier › fichier
+  const parts = [(root || "").split("/").pop() || root || "", ...(current ? current.split("/") : [])].filter(Boolean);
+  const out = [icon("folder")];
+  parts.forEach((p, i) => {
+    if (i) { const s = document.createElement("span"); s.textContent = "›"; out.push(s); }
+    const el = document.createElement(i === parts.length - 1 && current ? "b" : "span");
+    el.textContent = p; out.push(el);
+  });
+  crumbEl.replaceChildren(...out); crumbEl.title = root || "";
 }
 
 function renderTree() {
@@ -124,27 +180,36 @@ function renderTree() {
     for (const f of n.files.sort()) rows.push(row(f, false, depth));
   })(tree, "", 0);
   listEl.replaceChildren(...rows);
+  crumb();
 }
 
 function row(path, isDir, depth) {
   const li = document.createElement("li"), label = document.createElement("span");
   const name = path.split("/").pop(), target = isDir ? path : dirOf(path);
-  li.style.paddingLeft = 8 + depth * 14 + "px";
+  li.style.paddingLeft = 14 + depth * 16 + "px";
+  label.textContent = name;
   if (isDir) {
     li.className = "dir" + (path === selDir ? " sel" : "");
-    label.textContent = (collapsed.has(path) ? "▸ " : "▾ ") + name;
+    li.append(icon(collapsed.has(path) ? "folder" : "folder-open"), label);
     li.onclick = () => { collapsed.has(path) ? collapsed.delete(path) : collapsed.add(path); selDir = path; renderTree(); };
   } else if (isImage(path)) {                       // image : miniature, clic = insérer dans l'éditeur
-    const th = new Image(); th.className = "th"; th.src = url("/api/raw", path);
-    li.append(th); label.textContent = name;
+    const th = new Image(); th.className = "th"; th.draggable = false; th.src = url("/api/raw", path);
+    li.append(th, label);
     li.title = "Cliquer pour insérer dans l'éditeur";
     li.onclick = () => current && insertAtCursor(snippet(path));
   } else {
     li.className = path === current ? "active" : "";
-    label.textContent = (path === main ? "★ " : "") + name;
+    li.append(icon("file"), label);
     li.onclick = () => openFile(path);
+    if (path.endsWith(".typ")) {                    // œil = fichier principal (compilé)
+      const isMain = path === main, eye = document.createElement("span");
+      eye.className = "eyebtn" + (isMain ? " on" : "");
+      eye.title = isMain ? "Fichier principal (compilé)" : "Définir comme fichier principal";
+      eye.append(icon(isMain ? "eye" : "eye-off"));
+      eye.onclick = e => { e.stopPropagation(); setMain(path); };
+      li.append(eye);
+    }
   }
-  li.append(label);
   // Glisser-déposer : on peut déposer sur un dossier (ou sur un fichier = son dossier)
   li.draggable = true;
   li.ondragstart = e => { dragging = path; e.dataTransfer.setData("application/x-typst-path", path); e.dataTransfer.effectAllowed = "move"; };
@@ -174,7 +239,8 @@ side.ondrop = e => dropOn(e, "");
 window.addEventListener("dragover", e => e.preventDefault());
 window.addEventListener("drop", e => e.preventDefault());
 
-// ---------- Menu contextuel (clic-droit) ----------
+// ---------- Menu déroulant (barre de menus + clic-droit) ----------
+let topOpen = null;
 function showMenu(x, y, items) {
   menu.replaceChildren(...items.map(it => {
     if (it === "-") return document.createElement("hr");
@@ -186,9 +252,12 @@ function showMenu(x, y, items) {
   menu.style.left = Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 4)) + "px";
   menu.style.top = Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 4)) + "px";
 }
-const hideMenu = () => { menu.hidden = true; };
+function hideMenu() {
+  menu.hidden = true; topOpen = null;
+  document.querySelectorAll("#tmenu .on").forEach(b => b.classList.remove("on"));
+}
 document.addEventListener("click", hideMenu);
-document.addEventListener("contextmenu", e => { if (!e.target.closest("aside")) hideMenu(); });
+document.addEventListener("contextmenu", e => { if (!e.target.closest("#files-panel")) hideMenu(); });
 document.addEventListener("keydown", e => { if (e.key === "Escape") hideMenu(); });
 window.addEventListener("blur", hideMenu);
 window.addEventListener("resize", hideMenu);
@@ -204,6 +273,66 @@ side.oncontextmenu = e => {                         // clic-droit dans la zone v
   e.preventDefault();
   showMenu(e.clientX, e.clientY, [["Nouveau fichier…", () => newFile("")], ["Nouveau dossier…", () => newDir("")]]);
 };
+
+// Menus de la barre du haut
+const cmd = c => { ed.focus(); document.execCommand(c); };
+const filesOn = () => !appEl.classList.contains("nofiles");
+const TOP = {
+  file: () => [["Ouvrir un projet…", openPicker], "-", ["Nouveau fichier…", () => newFile(selDir)],
+               ["Nouveau dossier…", () => newDir(selDir)], ["Importer des images…", () => $("#imgin").click()],
+               "-", ["Exporter en PDF", exportPdf]],
+  edit: () => [["Annuler", () => cmd("undo")], ["Rétablir", () => cmd("redo")], "-",
+               ["Tout sélectionner", () => { ed.focus(); ed.select(); }]],
+  view: () => [[(filesOn() ? "✓ " : "    ") + "Arborescence", toggleFiles], "-", ["Zoom avant", () => zoomBy(.1)],
+               ["Zoom arrière", () => zoomBy(-.1)], ["Zoom 100 %", () => setZoom(1)]],
+  help: () => [["Raccourcis et astuces", () => $("#help").showModal()]],
+};
+function openTop(btn) {
+  const r = btn.getBoundingClientRect();
+  showMenu(r.left, r.bottom + 2, TOP[btn.dataset.m]());
+  topOpen = btn;
+  document.querySelectorAll("#tmenu button").forEach(b => b.classList.toggle("on", b === btn));
+}
+document.querySelectorAll("#tmenu button").forEach(b => {
+  b.onclick = e => { e.stopPropagation(); topOpen === b && !menu.hidden ? hideMenu() : openTop(b); };
+  b.onmouseenter = () => { if (topOpen && !menu.hidden && topOpen !== b) openTop(b); };   // survol = change de menu
+});
+
+// ---------- Rail, panneaux redimensionnables, zoom ----------
+function toggleFiles() {
+  appEl.classList.toggle("nofiles");
+  localStorage.setItem("typst-nofiles", filesOn() ? "" : "1");
+  $("#railfiles").classList.toggle("on", filesOn());
+}
+if (localStorage.getItem("typst-nofiles")) { appEl.classList.add("nofiles"); $("#railfiles").classList.remove("on"); }
+$("#railfiles").onclick = toggleFiles;
+$("#railhelp").onclick = () => $("#help").showModal();
+$("#back").onclick = () => openPicker();
+
+const sizes = { wf: +localStorage.getItem("typst-wf") || 260, wp: +localStorage.getItem("typst-wp") || Math.round(innerWidth * 0.4) };
+const applySizes = () => { for (const k in sizes) document.documentElement.style.setProperty("--" + k, sizes[k] + "px"); };
+function dragGrip(grip, key, sign, min, max) {
+  grip.onpointerdown = e => {
+    e.preventDefault(); grip.setPointerCapture(e.pointerId);
+    const x0 = e.clientX, v0 = sizes[key];
+    grip.onpointermove = ev => { sizes[key] = Math.max(min, Math.min(max(), v0 + sign * (ev.clientX - x0))); applySizes(); };
+    grip.onpointerup = () => { grip.onpointermove = grip.onpointerup = null; localStorage.setItem("typst-" + key, sizes[key]); };
+  };
+}
+dragGrip($("#grip1"), "wf", 1, 160, () => 520);
+dragGrip($("#grip2"), "wp", -1, 240, () => innerWidth - 56 - (filesOn() ? sizes.wf : 0) - 380);
+applySizes();
+
+let zoom = 1;
+function setZoom(z) {
+  zoom = Math.max(.3, Math.min(3, Math.round(z * 100) / 100));
+  prev.style.setProperty("--zoom", zoom); $("#zval").textContent = Math.round(zoom * 100) + "%";
+  localStorage.setItem("typst-zoom", zoom);
+}
+const zoomBy = d => setZoom(zoom + d);
+$("#zin").onclick = () => zoomBy(.1); $("#zout").onclick = () => zoomBy(-.1); $("#zval").onclick = () => setZoom(1);
+prev.addEventListener("wheel", e => { if (e.ctrlKey) { e.preventDefault(); zoomBy(e.deltaY < 0 ? .1 : -.1); } }, { passive: false });
+setZoom(+localStorage.getItem("typst-zoom") || 1);
 
 // ---------- Actions sur les fichiers ----------
 async function openFile(name) {
@@ -230,7 +359,13 @@ function setMain(path) {
 }
 $("#new").onclick = () => newFile(selDir);
 $("#newdir").onclick = () => newDir(selDir);
-$("#setmain").onclick = () => current && setMain(current);
+$("#imgbtn").onclick = () => $("#imgin").click();
+$("#more").onclick = e => {
+  e.stopPropagation();
+  const r = e.currentTarget.getBoundingClientRect();
+  showMenu(r.left, r.bottom + 4, [["Nouveau fichier…", () => newFile(selDir)], ["Nouveau dossier…", () => newDir(selDir)],
+                                  ["Importer des images…", () => $("#imgin").click()], "-", ["Ouvrir un projet…", openPicker]]);
+};
 
 async function remove(path, isDir) {
   if (!confirm(isDir ? `Supprimer le dossier ${path} et tout son contenu ?` : `Supprimer ${path} ?`)) return;
@@ -241,7 +376,7 @@ async function remove(path, isDir) {
   await refresh(); compile();
 }
 
-// Déplace/renomme (utilisé par le menu et par le glisser-déposer) puis met à jour l'état local.
+// Déplace/renomme (menu et glisser-déposer) puis met à jour l'état local.
 async function movePath(path, to) {
   clearTimeout(timer); await inflight;
   try { await api(`/api/move?from=${enc(path)}&to=${enc(to)}`, { method: "POST" }); }
@@ -257,13 +392,7 @@ async function rename(path) {
   if (to && to !== path) await movePath(path, to);
 }
 
-// ---------- Menu « Fichier » et ouverture de projet ----------
-$("#filemenu").onclick = e => {
-  e.stopPropagation();
-  const r = e.currentTarget.getBoundingClientRect();
-  showMenu(r.left, r.bottom + 2, [["Ouvrir un projet…", openPicker]]);
-};
-
+// ---------- Ouverture de projet ----------
 const dlg = $("#picker"), pickList = $("#picklist"), pickPath = $("#pickpath"), pickErr = $("#pickerr");
 let pickCur = "";
 function openPicker() { dlg.showModal(); browse(root || ""); }
@@ -310,7 +439,6 @@ async function uploadAll(list) {
     await uploadImage(f, `capture-${Date.now()}.${ext}`);
   }
 }
-$("#img").onclick = () => $("#imgin").click();
 $("#imgin").onchange = e => { uploadAll([...e.target.files]); e.target.value = ""; };
 ed.addEventListener("dragover", e => e.preventDefault());
 ed.addEventListener("drop", e => {                  // glisser-déposer d'images depuis le bureau
@@ -349,11 +477,12 @@ async function doCompile() {
 }
 
 // ---------- Export ----------
-$("#pdf").onclick = async () => {
+async function exportPdf() {
   clearTimeout(timer);
   await compile();                                  // sauvegarde l'état actuel
   location.href = "/api/pdf?main=" + enc(main);
-};
+}
+$("#pdf").onclick = exportPdf;
 
 // ---------- Démarrage et surveillance du disque ----------
 refresh().then(() => { if (main.endsWith(".typ") && files.includes(main)) openFile(main); else compile(); });
