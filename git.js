@@ -1,6 +1,6 @@
 /* Intégration Git : menu « Git » (init, commit, pull, push, branches, anciens commits, dépôt distant).
    Le statut des fichiers arrive avec l'arborescence (gitSt, voir app.js) ; ce fichier gère les actions.
-   Dernière modification : 2026-12-10 18:34 UTC */
+   Dernière modification : 2026-12-10 23:12 */
 const gdlg = $("#gitdlg"), glist = $("#gitlist");
 
 // Recharge l'arborescence et, si demandé, le fichier ouvert (le disque a pu changer : checkout, pull).
@@ -21,7 +21,7 @@ async function gitDo(op, body, reloadFile = false) {
     statusEl.textContent = "✓ " + (r.msg || "Git");
     return r;
   } catch (e) {
-    statusEl.textContent = "✗ Git"; alert(e.message); return null;
+    statusEl.textContent = "✗ Git"; showError(e.message, "Erreur Git"); return null;
   } finally {
     ed.readOnly = false;
     await gitReload(reloadFile).catch(() => {});
@@ -59,7 +59,7 @@ async function gitRemote() {
     const { url: cur } = await gitGet("remote");
     const u = prompt("URL du dépôt distant « origin » (ex. git@github.com:moi/projet.git)", cur)?.trim();
     if (u && u !== cur) await gitDo("remote?url=" + enc(u));
-  } catch (e) { alert(e.message); }
+  } catch (e) { showError(e.message, "Erreur Git"); }
 }
 async function gitIgnore() {                          // crée .gitignore si besoin puis l'ouvre
   if (!files.includes(".gitignore"))
@@ -91,7 +91,7 @@ async function gitBranches() {
       ...b.local.map(n => ({ text: n, sub: n === b.current ? "branche actuelle" : "locale", cur: n === b.current,
                              fn: () => gitCheckout(n) })),
       ...b.remote.map(n => ({ text: n, sub: "distante (sera créée en local)", fn: () => gitCheckout(n) }))]);
-  } catch (e) { alert(e.message); }
+  } catch (e) { showError(e.message, "Erreur Git"); }
 }
 async function gitLog() {
   try {
@@ -102,6 +102,6 @@ async function gitLog() {
       fn: () => confirm(`Revenir au commit ${c.short} ?\nHEAD sera détachée : pour reprendre le travail, ` +
                         "changez de branche ou créez-en une nouvelle.") && gitCheckout(c.hash, true),
     })));
-  } catch (e) { alert(e.message); }
+  } catch (e) { showError(e.message, "Erreur Git"); }
 }
 $("#gitclose").onclick = () => gdlg.close();

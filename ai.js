@@ -1,4 +1,4 @@
-/* Dernière modification : 10/12/2026 19:49 */
+/* Dernière modification : 2026-12-10 23:12 */
 /* Assistant IA local : menu, discussion et configuration. */
 const aiMsgs = $("#aimsgs"), aiIn = $("#aiin"), aiStat = $("#aistat"), aiCfg = $("#aicfg");
 let ai = { conf: null, models: {}, exists: {}, state: "off", error: "", llama_ok: false };
@@ -30,7 +30,7 @@ async function aiToggle() {                                   // menu AI › Ena
 async function aiLoad() {
   ai.state = "loading"; aiRender();
   try { await aiFetch("/api/ai/load", { method: "POST" }); }
-  catch (e) { await aiFetch(); alert(e.message); }
+  catch (e) { await aiFetch(); showError(e.message, "Erreur de l’assistant"); }
 }
 const aiUnload = () => aiFetch("/api/ai/unload", { method: "POST" });
 
@@ -56,7 +56,7 @@ function codeBlock(code) {                                    // bloc de code + 
   pre.innerHTML = highlight(code);                            // même coloration que l'éditeur
   const btn = (t, fn) => { const b = document.createElement("button"); b.textContent = t; b.onclick = fn; return b; };
   bar.append(btn("Copier", () => navigator.clipboard.writeText(code)),
-             btn("Insérer", () => current ? insertAtCursor(code + "\n") : alert("Ouvrez d'abord un fichier.")));
+             btn("Insérer", () => current ? insertAtCursor(code + "\n") : showError("Ouvrez d’abord un fichier.", "Insertion impossible")));
   box.append(pre, bar);
   return box;
 }
@@ -64,8 +64,15 @@ function fill(el, text) {                                     // texte simple + 
   el.classList.remove("wait"); el.replaceChildren();
   const para = t => { if (t.trim()) { const p = document.createElement("div"); p.className = "p"; p.textContent = t.trim(); el.append(p); } };
   let last = 0;
-  for (const m of text.matchAll(/```[\w-]*\n?([\s\S]*?)(?:```|$)/g)) {
-    para(text.slice(last, m.index)); el.append(codeBlock(m[1].replace(/\n$/, ""))); last = m.index + m[0].length;
+  for (const m of text.matchAll(/```(?:file:([^\s\n]+)|([\w-]*))\n([\s\S]*?)(?:```|$)/g)) {
+    para(text.slice(last, m.index));
+    const code = m[3].replace(/\n$/, "");
+    if (m[1] && $("#aiwrite").checked) {
+      const box = document.createElement("div"), bar = document.createElement("div"), pre = document.createElement("pre");
+      box.className = "code"; bar.className = "bar"; pre.textContent = code;
+      const b = document.createElement("button"); b.textContent = "Écriture autorisée"; b.disabled = true; bar.append(b); box.append(pre, bar); el.append(box);
+    } else el.append(codeBlock(code));
+    last = m.index + m[0].length;
   }
   para(text.slice(last));
   aiMsgs.scrollTop = aiMsgs.scrollHeight;
@@ -80,21 +87,33 @@ async function aiSend(q = aiIn.value) {
   q = q.trim();
   if (!q || aiBusy) return;
   aiIn.value = "";
-  const content = $("#aictx").checked && current
-    ? `Fichier ouvert (${current}) :\n\`\`\`typst\n${excerpt()}\n\`\`\`\n\nQuestion : ${q}` : q;
+  const writeInstruction = $("#aiwrite").checked ? "\n\nSi une modification de fichier est demandée, réponds avec un ou plusieurs blocs exactement au format \`\`\`file:chemin/relatif.ext puis le contenu complet puis \`\`\`. Les chemins sont relatifs au projet; aucun texte avant le chemin dans l'en-tête." : "";
+  const content = ($( "#aictx").checked && current
+    ? `Fichier ouvert (${current}) :\n\`\`\`typst\n${excerpt()}\n\`\`\`\n\nQuestion : ${q}` : q) + writeInstruction;
   addMsg("u", q);
   const out = addMsg("a wait", ai.state === "ready" ? "Réflexion…" : "Chargement du modèle puis réflexion…");
   aiBusy = $("#aisend").disabled = true;
   try {
     const r = await (await api("/api/ai/chat", post({ messages: [...chat.slice(-4), { role: "user", content }] }))).json();
+    let answer = r.answer || "(réponse vide)";
+    if ($("#aiwrite").checked) {
+      const blocks = [...answer.matchAll(/```file:([^\s\n]+)\n([\s\S]*?)(?:```|$)/g)].map(m => ({ path: m[1], content: m[2].replace(/\n$/, "") }));
+      if (blocks.length) {
+        const result = await (await api("/api/ai/write", post({ files: blocks }))).json();
+        await refresh();
+        if (current && result.files.includes(current)) { ed.value = await (await api(url("/api/file", current))).text(); dirty = false; sync(); }
+        if (current) compile();
+        answer += "\n\nFichiers créés/modifiés : " + result.files.join(", ");
+      }
+    }
     chat.push({ role: "user", content: q }, { role: "assistant", content: r.answer });   // historique sans le fichier
-    fill(out, r.answer || "(réponse vide)");
-  } catch (e) { out.className = "msg a err"; out.textContent = e.message; }
+    fill(out, answer);
+  } catch (e) { out.className = "msg a err"; out.textContent = "Échec de la requête."; showError(e.message, "Erreur de l’assistant"); }
   aiBusy = $("#aisend").disabled = false;
   aiFetch().catch(() => {});
 }
 function aiExplain() {                                        // envoie le journal de compilation
-  if (logEl.hidden || !logEl.textContent.trim()) return alert("Aucune erreur de compilation à expliquer.");
+  if (logEl.hidden || !logEl.textContent.trim()) return showError("Aucune erreur de compilation à expliquer.", "Aucune erreur");
   setSide("ai", true);
   aiSend("Explique simplement cette erreur de compilation Typst et comment la corriger :\n" + logEl.textContent);
 }

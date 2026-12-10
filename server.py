@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-# Dernière modification : 10/12/2026 19:49
+# Dernière modification : 2026-12-10 23:12
 """Mini-serveur local pour l'IDE Typst hors-ligne. Dépendances : Python 3 + CLI `typst`.
 Usage : python3 server.py [dossier_du_projet]
 Serveur local Typst avec état llama-server consultable via /api/ai/config
 """
-import atexit, json, mimetypes, os, re, shutil, subprocess, tempfile, sys, threading, time
+import atexit, base64, json, mimetypes, os, re, shutil, subprocess, tempfile, sys, threading, time, webbrowser
 from urllib.request import Request, urlopen
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
@@ -18,7 +18,7 @@ ALLOWED = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}   # protège contre les pag
 STATIC = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js",
           "/highlight.js": "highlight.js", "/style.css": "style.css", "/ai.js": "ai.js",
           "/git.js": "git.js"}
-MIME = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+MIME = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
 TYPST = shutil.which("typst")
 SCAN_LIMIT = 5000                                   # nb max d'entrées listées (gros dossiers)
 
@@ -29,6 +29,19 @@ SAMPLE = """#set page(width: 15cm, height: auto, margin: 1.5cm)
 
 Ceci est un document *hors-ligne*. Équation : $ sum_(k=1)^n k = (n(n+1))/2 $
 """
+
+
+def choose_project_dir():
+    """Ouvre un sélecteur natif si Tk est disponible, sinon demande un chemin."""
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk(); root.withdraw(); root.attributes("-topmost", True)
+        chosen = filedialog.askdirectory(title="Ouvrir un projet Typst")
+        root.destroy()
+        return Path(chosen).expanduser().resolve() if chosen else None
+    except Exception:
+        return None
 
 
 def load_work():
@@ -84,29 +97,6 @@ def scan():
     except Exception:                               # git bloqué / délai dépassé : pas de couleurs
         g = None
     return {"root": str(WORK), "files": sorted(files), "dirs": sorted(dirs), "truncated": n > SCAN_LIMIT, "git": g}
-
-
-def browse(path):
-    """Sous-dossiers d'un dossier quelconque (sélecteur « Ouvrir un projet »)."""
-    p = Path(path or Path.home()).expanduser().resolve()
-    if not p.is_dir():
-        raise ValueError("Dossier introuvable")
-    dirs, has_typ = [], False
-    try:
-        for d in sorted(p.iterdir(), key=lambda x: x.name.lower()):
-            if d.name.startswith("."):
-                continue
-            if d.is_file():
-                has_typ = has_typ or d.suffix == ".typ"
-            elif d.is_dir():
-                try:
-                    t = next(d.glob("*.typ"), None) is not None
-                except OSError:
-                    t = False
-                dirs.append({"name": d.name, "path": str(d), "typst": t})
-    except OSError as e:
-        raise ValueError(str(e))
-    return {"path": str(p), "parent": str(p.parent) if p.parent != p else None, "dirs": dirs, "typst": has_typ}
 
 
 def run_typst(main, fmt, out):
@@ -188,6 +178,14 @@ def last_line(r):
 def git_api(op, q, body):
     """Actions du menu Git."""
     with GIT_LOCK:
+        if op == "restore":
+            name = q.get("path", "")
+            p = safe(name)
+            status = git_status()
+            if status.get("files", {}).get(name) != "M":
+                raise RuntimeError("Seuls les fichiers suivis et modifiés peuvent être restaurés")
+            git("restore", "--worktree", "--", name)
+            return {"msg": "Modifications annulées : " + name}
         if op == "init":
             git("init", "-b", "main")
             return {"msg": "Dépôt initialisé"}
@@ -444,10 +442,51 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and u.path in STATIC:
                 f = HERE / STATIC[u.path]
                 return self.send(200, f.read_bytes(), MIME[f.suffix] + "; charset=utf-8")
+            if method == "GET" and u.path.startswith("/icons/"):
+                name = u.path.removeprefix("/icons/")
+                if not re.fullmatch(r"[a-z0-9-]+\.svg", name):
+                    return self.send(404, "Icône introuvable")
+                f = HERE / "icons" / name
+                return self.send(200, f.read_bytes(), "image/svg+xml; charset=utf-8")
+            if method == "POST" and u.path == "/api/quit":
+                self.send(202, "Arrêt du serveur programmé")
+                threading.Timer(0.35, HTTPD.shutdown).start()
+                return
             if method == "GET" and u.path == "/api/files":
                 return self.json(scan())
-            if method == "GET" and u.path == "/api/browse":
-                return self.json(browse(q.get("path", "")))
+            if method == "POST" and u.path == "/api/project-dialog":
+                path = choose_project_dir()
+                if not path:
+                    return self.json({"cancelled": True})
+                set_work(path)
+                return self.json({"root": str(WORK)})
+            if method == "POST" and u.path == "/api/open-path":
+                data = json.loads(self.body())
+                p = Path(data.get("path", "")).expanduser().resolve()
+                if not p.is_dir():
+                    return self.send(404, "Dossier introuvable")
+                set_work(p)
+                return self.json({"root": str(WORK)})
+            if method == "POST" and u.path == "/api/ai/write":
+                data = json.loads(self.body())
+                changes = data.get("files", [])
+                if not isinstance(changes, list) or not changes or len(changes) > 100:
+                    return self.send(400, "Liste de fichiers invalide")
+                written = []
+                for item in changes:
+                    name = item.get("path", "")
+                    if not isinstance(name, str) or not name or "\\" in name:
+                        raise ValueError("chemin invalide")
+                    rel = Path(name)
+                    if rel.is_absolute() or ".." in rel.parts:
+                        raise ValueError("chemin invalide")
+                    dest = safe(name)
+                    if dest == WORK:
+                        raise ValueError("chemin invalide")
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_text(str(item.get("content", "")), encoding="utf-8")
+                    written.append(rel.as_posix())
+                return self.json({"files": written})
             if method == "POST" and u.path == "/api/open":          # ouvrir un autre projet
                 p = Path(q["path"]).expanduser().resolve()
                 if not p.is_dir():
@@ -541,6 +580,15 @@ if __name__ == "__main__":
         (WORK / "main.typ").write_text(SAMPLE, encoding="utf-8")
     print(f"IDE Typst : http://{HOST}:{PORT}   (projet : {WORK})")
     try:
-        ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+        HTTPD = ThreadingHTTPServer((HOST, PORT), Handler)
+        # Open the local editor shortly after the listening socket is ready.
+        def open_browser():
+            try:
+                webbrowser.open(f"http://{HOST}:{PORT}")
+            except Exception:
+                pass  # headless systems or unavailable browser must not stop the server
+        threading.Timer(0.5, open_browser).start()
+        HTTPD.serve_forever()
+        HTTPD.server_close()
     except KeyboardInterrupt:
         pass

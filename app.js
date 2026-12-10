@@ -1,10 +1,11 @@
-/* Dernière modification : 10/12/2026 19:49 */
+/* Dernière modification : 2026-12-10 23:12 */
 /* Logique client : menus, arborescence, éditeur, compilation, zoom et panneaux. */
 const $ = s => document.querySelector(s);
 const ed = $("#editor"), hl = $("#hl"), ln = $("#ln"), curEl = $("#curline"), prev = $("#preview"),
-      logEl = $("#log"), listEl = $("#files"), side = $("#files-panel"), statusEl = $("#status"),
+      logEl = $("#log"), listEl = $("#files"), side = $("#files-panel"), measure = $("#measure"),
+      compileItems = $("#compile-items"), compileFace = $("#compileface"), railCompile = $("#railcompile"),
       menu = $("#menu"), crumbEl = $("#crumb"), appEl = $("#app");
-let files = [], dirs = [], gitSt = null, root = null, sig = "", current = null, main = "main.typ";
+let files = [], dirs = [], gitSt = null, root = null, sig = "", current = null, main = "main.typ", dirty = false;
 let selDir = "", seq = 0, rseq = 0, timer = null, raf = 0, inflight = Promise.resolve(), dragging = null;
 const collapsed = new Set();                        // dossiers repliés
 
@@ -20,48 +21,98 @@ async function api(u, opt) {
   if (!r.ok) throw new Error(await r.text());
   return r;
 }
-function icon(name, cls = "") {                     // icône du sprite défini dans index.html
-  const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), u = document.createElementNS(ns, "use");
-  s.setAttribute("class", "ic " + cls); u.setAttribute("href", "#i-" + name); s.append(u);
-  return s;
+function icon(name, cls = "") {                     // icône indépendante, servie hors-ligne
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), use = document.createElementNS(ns, "use");
+  svg.setAttribute("class", "ic " + cls); use.setAttribute("href", "/icons/" + name + ".svg#icon"); svg.append(use); return svg;
 }
 
 // ---------- Éditeur : couche colorée, numéros de ligne, ligne courante, parenthèse liée ----------
 const LH = 18, PADY = 8;                            // doivent correspondre au CSS (line-height, padding)
-let lines = 0, curLine = 1;
+let lines = 0, curLine = 1, syncPending = true;
 let wrapLines = localStorage.getItem("typst-wrap-lines") === "1";
 function syncScroll() {
   hl.scrollTop = ln.scrollTop = ed.scrollTop; hl.scrollLeft = ed.scrollLeft;
-  curEl.style.transform = `translateY(${PADY + (curLine - 1) * LH - ed.scrollTop}px)`;
+  const nums = [...ln.children];
+  const top = nums.slice(0, Math.max(0, curLine - 1)).reduce((n, el) => n + el.offsetHeight, PADY);
+  curEl.style.height = (nums[curLine - 1]?.offsetHeight || LH) + "px";
+  curEl.style.transform = `translateY(${top - ed.scrollTop}px)`;
+}
+function syncGutter(text) {
+  const rows = text.split("\n"), width = Math.max(0, ed.clientWidth - 64);
+  measure.style.width = width + "px";
+  const frag = document.createDocumentFragment();
+  rows.forEach((line, i) => {
+    measure.textContent = line || " ";
+    const h = wrapLines ? Math.max(LH, measure.scrollHeight) : LH;
+    const n = document.createElement("div"); n.textContent = i + 1; n.style.height = h + "px";
+    frag.append(n);
+  });
+  ln.replaceChildren(frag);
 }
 function sync() {
-  raf = 0;
+  raf = 0; const refreshGutter = syncPending; syncPending = false;
   const t = ed.value, a = ed.selectionStart;
   const marks = a === ed.selectionEnd && document.activeElement === ed ? matchBracket(t, a) : [];
   hl.innerHTML = highlight(t, marks);
   const n = t.split("\n").length;
-  if (n !== lines) { lines = n; ln.textContent = Array.from({ length: n }, (_, i) => i + 1).join("\n"); }
+  if (n !== lines || wrapLines || refreshGutter) { lines = n; syncGutter(t); }
   curLine = t.slice(0, a).split("\n").length;
   syncScroll();
 }
 const scheduleSync = () => { if (!raf) raf = requestAnimationFrame(sync); };
-function onInput() { scheduleSync(); clearTimeout(timer); timer = setTimeout(compile, 400); }
+function onInput() { dirty = true; scheduleSync(); clearTimeout(timer); timer = setTimeout(compile, 400); }
 function setWrapLines(on) {
   wrapLines = !!on;
   $("#edwrap").classList.toggle("wrap-lines", wrapLines);
-  const button = $("#wrapToggle");
-  button.setAttribute("aria-pressed", String(wrapLines));
-  button.textContent = wrapLines ? "↵ Retour ✓" : "↵ Retour";
   localStorage.setItem("typst-wrap-lines", wrapLines ? "1" : "0");
-  scheduleSync();
+  syncPending = true; scheduleSync();
 }
-$("#wrapToggle").onclick = () => setWrapLines(!wrapLines);
-setWrapLines(wrapLines);
 
 ed.addEventListener("input", onInput);
 ["keyup", "mouseup", "focus", "blur"].forEach(ev => ed.addEventListener(ev, scheduleSync));
 document.addEventListener("selectionchange", () => { if (document.activeElement === ed) scheduleSync(); });
 ed.addEventListener("scroll", syncScroll);
+new ResizeObserver(() => { syncPending = true; scheduleSync(); }).observe(ed);
+
+// Suggestions légères Typst, filtrées autour du curseur sans dépendance externe.
+const HINTS = [
+  ...['set','show','let','import','include','image','table','figure','heading','text','page','par','align','grid','rect','circle','link','ref','cite','bibliography','numbering','math','box','block','stack','place','line','path','polygon','ellipse','enum','list','terms','strong','emph','underline','strike','raw','outline','columns','columns','context','if','for','while','break','return','assert','repr','eval','query','metadata','label','footnote','counter','state','measure','layout','read','json','yaml','csv','xml','regex','datetime','duration','calc','str','array','dict','type','repr','sym','lr','mat','vec'].map(x=>({word:x,kind:'# fonction'})),
+  ...['width','height','margin','paper','fill','stroke','align','inset','outset','radius','breakable','columns','gutter','caption','label','numbering','lang','region','script','font','size','weight','style','leading','tracking','spacing','baseline','strong','italic','dir','justify','leading','pad','gap','columns','row-gutter','column-gutter','x','y','angle','scale','rotate','opacity','fit','alt','path','format','tight','delim','variant','scope','level','depth'].map(x=>({word:x,kind:'paramètre'})),
+  ...['sqrt','root','frac','sum','product','integral','infinity','pi','theta','alpha','beta','gamma','delta','sigma','lambda','arrow','plus.minus','times','dot','hat','vec','mat','cases','floor','ceil','abs','norm','round','trunc','sin','cos','tan','log','ln','exp','mod','and','or','not','forall','exists','in','subset','union','intersect','tilde','cal','bb','op'].map(x=>({word:x,kind:'mathématiques'})),
+  ...['strong','emph','underline','strike','smallcaps','super','sub','raw','link','ref','label','footnote','h','l','p'].map(x=>({word:x,kind:'markup'}))
+];
+const hintBox = document.createElement('div'); hintBox.id='typst-hints'; hintBox.hidden=true; $("#edwrap").append(hintBox);
+let hintItems=[], hintIndex=0, hintRange=null;
+function hideHints(){ hintBox.hidden=true; hintRange=null; }
+function showHints(){
+  if(document.activeElement!==ed || ed.selectionStart!==ed.selectionEnd) return hideHints();
+  const pos=ed.selectionStart, before=ed.value.slice(0,pos), m=/(#([\p{L}\w.-]*)|([\p{L}_][\w.-]*))$/u.exec(before);
+  if(!m) return hideHints();
+  const context=m[1]?.startsWith('#')?'#': m[0].startsWith('#')?'#':'plain';
+  const fragment=context==='#'?m[2]:(m[3]||'');
+  if(context==='plain' && !/[$,{(\s]$/.test(before.slice(0,-fragment.length))) return hideHints();
+  let pool=HINTS;
+  if(context==='#') pool=HINTS.filter(x=>x.kind==='# fonction'||x.kind==='markup');
+  const q=fragment.toLowerCase(); hintItems=pool.filter(x=>!q||x.word.toLowerCase().startsWith(q)).slice(0,9);
+  if(!hintItems.length) return hideHints();
+  hintRange={start:pos-fragment.length-(context==='#'?1:0),end:pos}; hintIndex=0;
+  hintBox.replaceChildren(...hintItems.map((item,i)=>{const b=document.createElement('button');b.className=i===0?'sel':'';b.type='button';const w=document.createElement('b'),k=document.createElement('small');w.textContent=item.word;k.textContent=item.kind;b.append(w,k);b.onmousedown=e=>e.preventDefault();b.onclick=()=>acceptHint(i);return b;}));
+  const editorRect=ed.getBoundingClientRect(), style=getComputedStyle(ed), lineH=parseFloat(style.lineHeight)||18;
+  const beforeLine=before.slice(before.lastIndexOf('\n')+1), col=beforeLine.length;
+  hintBox.style.left=Math.max(40,Math.min(editorRect.left+70+col*8,innerWidth-230))+'px';
+  hintBox.style.top=Math.min(editorRect.top+8+(before.split('\n').length-1)*lineH+lineH,innerHeight-230)+'px'; hintBox.hidden=false;
+}
+function acceptHint(i=hintIndex){
+  const item=hintItems[i]; if(!item||!hintRange)return;
+  const prev=ed.value[hintRange.start]==='#'?'#':'';
+  const insert=prev+item.word;
+  ed.setRangeText(insert,hintRange.start,hintRange.end,'end'); hideHints(); onInput(); ed.focus();
+  if(['set','show','let','import','include','image','table','figure','heading','text','page','par','align','grid','rect','circle','link','ref','cite','bibliography'].includes(item.word)){
+    if(ed.value[ed.selectionStart]!=='(') ins('()');
+  }
+}
+ed.addEventListener('input',showHints); ed.addEventListener('click',showHints); ed.addEventListener('blur',()=>setTimeout(hideHints,100));
+
 
 // ---------- Fermeture automatique ----------
 const OPEN = { "(": ")", "[": "]", "{": "}", '"': '"' };
@@ -123,6 +174,11 @@ $("#etb").addEventListener("mousedown", e => e.preventDefault());   // garde le 
 $("#etb").addEventListener("click", e => { const b = e.target.closest("button"); if (b && current) ACTIONS[b.dataset.act](); });
 
 ed.addEventListener("keydown", e => {
+  if (typeof hintBox !== "undefined" && !hintBox.hidden) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); hintIndex = (hintIndex + (e.key === "ArrowDown" ? 1 : -1) + hintItems.length) % hintItems.length; [...hintBox.children].forEach((b,i) => b.classList.toggle("sel", i === hintIndex)); return; }
+    if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); acceptHint(); return; }
+    if (e.key === "Escape") { hideHints(); return; }
+  }
   const mod = (e.ctrlKey || e.metaKey) && !e.altKey, k = e.key.toLowerCase();
   if (e.altKey && !e.ctrlKey && !e.metaKey && k === "z") {
     e.preventDefault(); setWrapLines(!wrapLines);
@@ -159,7 +215,6 @@ async function refresh(poll = false) {
   let gone = false;
   if (current && !files.includes(current)) {        // fichier ouvert supprimé hors de l'IDE
     current = null; ed.value = ""; sync(); gone = true;
-    statusEl.textContent = "Fichier supprimé sur le disque";
   }
   renderTree();
   if (poll && changed && (gone || main !== oldMain)) compile();
@@ -271,6 +326,35 @@ side.ondrop = e => dropOn(e, "");
 window.addEventListener("dragover", e => e.preventDefault());
 window.addEventListener("drop", e => e.preventDefault());
 
+// ---------- Dialogues d’erreur et fermeture ----------
+function showError(message, title = "Erreur") {
+  $("#errtitle").textContent = title; $("#errmsg").textContent = String(message);
+  const d = $("#errdlg"); if (!d.open) d.showModal();
+}
+function askConfirm(title, text) {
+  return new Promise(resolve => {
+    const d = $("#confirmdlg"); $("#confirmtitle").textContent = title; $("#confirmtext").textContent = text;
+    const yes = $("#confirmyes"), no = $("#confirmno");
+    const done = value => { d.close(); yes.onclick = no.onclick = null; resolve(value); };
+    yes.onclick = () => done(true); no.onclick = () => done(false); d.showModal();
+  });
+}
+async function quitApplication() {
+  if (dirty && !confirm("Des modifications ne sont pas encore enregistrées. Quitter quand même ?")) return;
+  try { await fetch("/api/quit", { method: "POST" }); } catch (_) { /* le serveur ferme la connexion */ }
+  window.close();
+  setTimeout(() => { document.title = "Fermer l’onglet"; document.body.innerHTML = "<main style=\"margin:15vh auto;max-width:38rem;padding:2rem;font:16px system-ui;text-align:center\"><h1>Vous pouvez fermer cet onglet</h1></main>"; }, 300);
+}
+$("#previewToggle").onclick = () => {
+  const hidden = appEl.classList.toggle("preview-hidden");
+  $("#previewToggle").setAttribute("aria-pressed", String(hidden));
+  const label = hidden ? "Afficher l’aperçu PDF" : "Masquer l’aperçu PDF";
+  $("#previewToggle").title = label;
+  $("#previewToggle").setAttribute("aria-label", label);
+  $("#previewToggle use").setAttribute("href", hidden ? "/icons/eye.svg#icon" : "/icons/eye-off.svg#icon");
+  requestAnimationFrame(() => { syncPending = true; scheduleSync(); });
+};
+
 // ---------- Menu déroulant (barre de menus + clic-droit) ----------
 let topOpen = null;
 function showMenu(x, y, items) {
@@ -300,6 +384,7 @@ function menuFor(path, isDir) {
   if (isDir) return [["Nouveau fichier ici…", () => newFile(path)], ["Nouveau dossier ici…", () => newDir(path)], ...common];
   if (isImage(path)) return [...(current ? [["Insérer dans l'éditeur", () => insertAtCursor(snippet(path))]] : []), ...common];
   return [["Ouvrir", () => openFile(path)],
+          ...(gitSt?.repo && gst(path) === "M" ? [["Annuler les modifications", () => gitRestoreFile(path)]] : []),
           ...(path.endsWith(".typ") ? [["Définir comme fichier principal", () => setMain(path)]] : []), ...common];
 }
 side.oncontextmenu = e => {                         // clic-droit dans la zone vide = racine du projet
@@ -311,14 +396,15 @@ side.oncontextmenu = e => {                         // clic-droit dans la zone v
 const cmd = c => { ed.focus(); document.execCommand(c); };
 const filesOn = () => !appEl.classList.contains("nofiles");
 const TOP = {
-  file: () => [["Ouvrir un projet…", openPicker], "-", ["Nouveau fichier…", () => newFile(selDir)],
+  file: () => [["Ouvrir un projet…", openPicker], "-", ["Sauvegarder le fichier courant", saveCurrent], ["Tout sauvegarder", saveAll], [(localStorage.getItem("typst-autosave") !== "off" ? "✓ " : "    ") + "Sauvegarde automatique (15 min)", toggleAutosave], "-", ["Nouveau fichier…", () => newFile(selDir)],
                ["Nouveau dossier…", () => newDir(selDir)], ["Importer des images…", () => $("#imgin").click()],
-               "-", ["Exporter en PDF", exportPdf]],
+               "-", ["Exporter en PDF", exportPdf], "-", ["Quitter l’application", quitApplication]],
   edit: () => [["Annuler", () => cmd("undo")], ["Rétablir", () => cmd("redo")], "-",
                ["Tout sélectionner", () => { ed.focus(); ed.select(); }]],
-  view: () => [[(filesOn() && appEl.dataset.side === "files" ? "✓ " : "    ") + "Arborescence", toggleFiles], "-", ["Zoom avant", () => zoomBy(.1)],
+  view: () => [[(filesOn() && appEl.dataset.side === "files" ? "✓ " : "    ") + "Arborescence", toggleFiles],
+               [(wrapLines ? "✓ " : "    ") + "Retour à la ligne  (Alt+Z)", () => setWrapLines(!wrapLines)], "-", ["Zoom avant", () => zoomBy(.1)],
                ["Zoom arrière", () => zoomBy(-.1)], ["Zoom 100 %", () => setZoom(1)]],
-  help: () => [["Raccourcis et astuces", () => $("#help").showModal()]],
+  help: () => [["Raccourcis et astuces", () => $("#help").showModal()], ["Tutoriel Typst (nouvel onglet)", () => window.open("https://typst.app/docs/tutorial/", "_blank", "noopener")]],
 };
 function openTop(btn) {
   const r = btn.getBoundingClientRect();
@@ -342,8 +428,9 @@ const showSide = name => setSide(name, !(filesOn() && appEl.dataset.side === nam
 const toggleFiles = () => showSide("files");
 setSide("files", !localStorage.getItem("typst-nofiles"));
 $("#railfiles").onclick = toggleFiles;
+$("#railcompile").onclick = () => showSide("compile");
 $("#railhelp").onclick = () => $("#help").showModal();
-$("#back").onclick = () => openPicker();
+
 
 const sizes = { wf: +localStorage.getItem("typst-wf") || 260, wp: +localStorage.getItem("typst-wp") || Math.round(innerWidth * 0.4) };
 const applySizes = () => { for (const k in sizes) document.documentElement.style.setProperty("--" + k, sizes[k] + "px"); };
@@ -383,9 +470,10 @@ setZoom(+localStorage.getItem("typst-zoom") || 1);
 // ---------- Actions sur les fichiers ----------
 async function openFile(name) {
   try {
+    if (current && current !== name && dirty) { clearTimeout(timer); await compile(); }
     ed.value = await (await api(url("/api/file", name))).text();
-    current = name; selDir = dirOf(name); sync(); refresh(); compile();
-  } catch (e) { alert("Impossible d'ouvrir ce fichier : " + e.message); }
+    current = name; dirty = false; selDir = dirOf(name); sync(); refresh(); compile();
+  } catch (e) { showError("Impossible d’ouvrir ce fichier : " + e.message); }
 }
 
 async function newFile(dir) {
@@ -426,7 +514,7 @@ async function remove(path, isDir) {
 async function movePath(path, to) {
   clearTimeout(timer); await inflight;
   try { await api(`/api/move?from=${enc(path)}&to=${enc(to)}`, { method: "POST" }); }
-  catch (e) { alert(e.message); return; }
+  catch (e) { showError(e.message, "Déplacement impossible"); return; }
   const remap = p => (p === path ? to : p.startsWith(path + "/") ? to + p.slice(path.length) : p);
   current = current && remap(current); main = remap(main); selDir = remap(selDir);
   localStorage.setItem("typst-main:" + root, main);
@@ -438,34 +526,28 @@ async function rename(path) {
   if (to && to !== path) await movePath(path, to);
 }
 
-// ---------- Ouverture de projet ----------
-const dlg = $("#picker"), pickList = $("#picklist"), pickPath = $("#pickpath"), pickErr = $("#pickerr");
-let pickCur = "";
-function openPicker() { dlg.showModal(); browse(root || ""); }
-async function browse(path) {
-  try {
-    const d = await (await api("/api/browse?path=" + enc(path))).json();
-    pickCur = d.path; pickPath.value = d.path; pickErr.textContent = "";
-    const entry = (txt, p, typ) => {
-      const li = document.createElement("li");
-      li.textContent = txt; li.className = typ ? "typ" : ""; li.onclick = () => browse(p);
-      return li;
-    };
-    pickList.replaceChildren(...(d.parent ? [entry("⬑ ..", d.parent)] : []),
-                             ...d.dirs.map(x => entry("📁 " + x.name, x.path, x.typst)));
-    $("#pickopen").textContent = d.typst ? "Ouvrir ce projet" : "Ouvrir ce dossier";
-  } catch (e) { pickErr.textContent = e.message; }
+// ---------- Ouverture locale d'un projet par chemin (sans téléversement) ----------
+function openPicker() { $("#projectpath").value = root || ""; $("#projectdlg").showModal(); }
+$("#projectcancel").onclick = () => $("#projectdlg").close();
+async function switchProject(urlPath, body) {
+  clearTimeout(timer); if (current && dirty) await compile();
+  await api(urlPath, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  current = null; dirty = false; sig = ""; await refresh();
+  if (main.endsWith(".typ") && files.includes(main)) await openFile(main); else await compile();
+  await gitReload?.(false).catch(() => {});
 }
-pickPath.onkeydown = e => { if (e.key === "Enter") browse(pickPath.value); };
-$("#pickcancel").onclick = () => dlg.close();
-$("#pickopen").onclick = async () => {
+$("#projectbrowse").onclick = async () => {
   try {
-    clearTimeout(timer); if (current) await compile();    // sauvegarde avant de quitter le projet
-    await api("/api/open?path=" + enc(pickCur), { method: "POST" });
-  } catch (e) { pickErr.textContent = e.message; return; }
-  dlg.close();
-  await refresh();                                        // détecte le changement de projet
-  if (main.endsWith(".typ") && files.includes(main)) openFile(main); else compile();
+    const r = await (await api("/api/project-dialog", { method: "POST" })).json();
+    if (r.cancelled) { showError("Sélecteur natif indisponible ou aucun dossier choisi. Saisissez le chemin du projet.", "Ouvrir un projet"); return; }
+    $("#projectdlg").close(); current = null; dirty = false; sig = ""; await refresh();
+    if (main.endsWith(".typ") && files.includes(main)) await openFile(main); else compile();
+  } catch (e) { showError(e.message, "Ouvrir un projet"); }
+};
+$("#projectopen").onclick = async () => {
+  const path = $("#projectpath").value.trim(); if (!path) return;
+  try { $("#projectdlg").close(); await switchProject("/api/open-path", { path }); }
+  catch (e) { showError(e.message, "Ouverture du projet impossible"); }
 };
 
 // ---------- Images ----------
@@ -497,20 +579,52 @@ ed.addEventListener("paste", e => {                 // coller une capture d'écr
 });
 
 // ---------- Compilation ----------
+function renderCompileResult(ok, log, fallback = "") {
+  const text = String(log || fallback || "").trim();
+  const blocks = text ? text.split(/(?=^(?:error|warning):)/im).map(x => x.trim()).filter(Boolean) : [];
+  const hasErrors = !ok;
+  railCompile.classList.toggle("has-errors", hasErrors);
+  compileFace.setAttribute("href", hasErrors ? "/icons/bothered.svg#icon" : "/icons/serene.svg#icon");
+  const label = hasErrors ? "Compilation : erreurs détectées" : blocks.length ? "Compilation : avertissements" : "Compilation : aucune erreur";
+  railCompile.title = label; railCompile.setAttribute("aria-label", label);
+  compileItems.replaceChildren();
+  if (!blocks.length && ok) {
+    const li = document.createElement("li"); li.className = "compile-ok"; li.textContent = "Aucune erreur";
+    compileItems.append(li); return;
+  }
+  if (!blocks.length) blocks.push(fallback || "Erreur de compilation (aucun détail fourni)");
+  for (const block of blocks) {
+    const li = document.createElement("li");
+    li.className = /^warning:/i.test(block) ? "compile-warning" : "compile-error";
+    li.textContent = block;
+    const loc = block.match(/(?:^|\s)([^\s:]+(?:\/[^\s:]+)*\.typ):(\d+)(?::\d+)?/m);
+    if (loc) { li.dataset.file = loc[1]; li.dataset.line = loc[2]; li.title = "Cliquer pour aller à la ligne " + loc[2]; }
+    compileItems.append(li);
+  }
+}
+compileItems.onclick = e => {
+  const item = e.target.closest("li[data-line]");
+  if (!item || !current) return;
+  const sameFile = item.dataset.file === current || item.dataset.file.endsWith("/" + current) || item.dataset.file.split("/").pop() === current.split("/").pop();
+  if (!sameFile) return;
+  const line = Math.max(1, Number(item.dataset.line));
+  const lines = ed.value.split("\n"), start = lines.slice(0, line - 1).reduce((n, part) => n + part.length + 1, 0);
+  ed.focus(); ed.setSelectionRange(start, start + (lines[line - 1] || "").length);
+  ed.scrollTop = (line - 1) * 18;
+};
 function compile() { const p = doCompile(); inflight = p; return p; }
 async function doCompile() {
   const id = ++seq;
-  statusEl.textContent = "Compilation…";
   try {
     const r = await (await api("/api/compile", {
       method: "POST",
       body: JSON.stringify({ main, file: current, content: current ? ed.value : null }),
     })).json();
     if (id !== seq) return;                         // réponse obsolète
-    logEl.hidden = !r.log.trim();
+    logEl.hidden = true;
     logEl.textContent = r.log;
     logEl.className = r.ok ? "warn" : "";
-    statusEl.textContent = r.ok ? "✓ OK" : "✗ Erreur";
+    renderCompileResult(r.ok, r.log);
     if (r.ok) {                                     // en cas d'erreur, on garde l'aperçu précédent
       prev.querySelectorAll("img").forEach(i => URL.revokeObjectURL(i.src));
       prev.replaceChildren(...r.pages.map(svg => {
@@ -519,14 +633,60 @@ async function doCompile() {
         return img;
       }));
     }
-  } catch (e) { statusEl.textContent = "✗ " + e.message; }
+  } catch (e) { if (id !== seq) return; renderCompileResult(false, "", e.message); }
+}
+
+// Sauvegarde explicite et automatique : la compilation écrit l'éditeur courant.
+async function saveCurrent() { if (!current) return; clearTimeout(timer); await compile(); dirty = false; }
+async function saveAll() {
+  if (current) await saveCurrent();
+  else await inflight;
+  // Les fichiers hors éditeur sont déjà persistés par les opérations de l'IDE.
+}
+let autosaveHandle = null;
+function toggleAutosave() {
+  const enabled = localStorage.getItem("typst-autosave") !== "off";
+  localStorage.setItem("typst-autosave", enabled ? "off" : "on"); setupAutosave();
+}
+function setupAutosave() {
+  clearInterval(autosaveHandle);
+  if (localStorage.getItem("typst-autosave") === "off") return;
+  autosaveHandle = setInterval(() => { if (dirty && current) saveCurrent().catch(e => showError(e.message, "Sauvegarde automatique")); }, 15 * 60 * 1000);
+}
+setupAutosave();
+async function gitRestoreFile(path) {
+  if (!await askConfirm("Annuler les modifications", `Restaurer « ${path} » à la version du dernier commit ? Cette action est irréversible.`)) return;
+  try {
+    clearTimeout(timer); if (current === path && dirty) await compile();
+    await api(`/api/git/restore?path=${enc(path)}`, { method: "POST" });
+    if (current === path) { ed.value = await (await api(url("/api/file", path))).text(); dirty = false; sync(); }
+    await refresh(); await compile();
+  } catch (e) { showError(e.message, "Restauration Git impossible"); }
 }
 
 // ---------- Export ----------
 async function exportPdf() {
   clearTimeout(timer);
-  await compile();                                  // sauvegarde l'état actuel
-  location.href = "/api/pdf?main=" + enc(main);
+  try {
+    const name = (main.split("/").pop() || "document").replace(/\.typ$/i, "") + ".pdf";
+    let savePromise = null;
+    if (window.showSaveFilePicker) {
+      savePromise = showSaveFilePicker({ suggestedName: name, types: [{ description: "Document PDF", accept: { "application/pdf": [".pdf"] } }] });
+      savePromise.catch(() => {});
+    }
+    await compile();
+    let response;
+    try { response = await api("/api/pdf?main=" + enc(main)); }
+    catch (e) { renderCompileResult(false, e.message); return; }
+    const blob = await response.blob();
+    if (savePromise) {
+      try { const handle = await savePromise, stream = await handle.createWritable(); await stream.write(blob); await stream.close(); return; }
+      catch (e) { if (e.name === "AbortError") return; throw e; }
+    }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  } catch (e) {
+    showError(e.message, "Export PDF impossible");
+  }
 }
 $("#pdf").onclick = exportPdf;
 
@@ -534,3 +694,4 @@ $("#pdf").onclick = exportPdf;
 refresh().then(() => { if (main.endsWith(".typ") && files.includes(main)) openFile(main); else compile(); });
 setInterval(() => { if (!document.hidden && !dragging) refresh(true).catch(() => {}); }, 2000);
 window.addEventListener("focus", () => { if (!dragging) refresh(true).catch(() => {}); });
+window.addEventListener("unhandledrejection", e => showError(e.reason?.message || String(e.reason), "Erreur"));

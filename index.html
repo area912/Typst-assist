@@ -1,40 +1,16 @@
 <!doctype html>
-<!-- Dernière modification : 10/12/2026 19:49 -->
+<!-- Dernière modification : 2026-12-10 23:12 -->
 <html lang="fr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Typst IDE (hors-ligne)</title>
+  <title>Typst Assist</title>
+  <link rel="icon" type="image/svg+xml" href="/icons/typst-logo.svg">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <!-- Icônes (contour 16×16) -->
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 1.8h5l3 3v9.4H4z"/><path d="M9 1.8v3h3"/></symbol>
-    <symbol id="i-file-plus" viewBox="0 0 16 16"><path d="M4 1.8h5l3 3v9.4H4z"/><path d="M9 1.8v3h3M8 8v4M6 10h4"/></symbol>
-    <symbol id="i-folder" viewBox="0 0 16 16"><path d="M2 3.5h4l1.5 1.6H14V13H2z"/></symbol>
-    <symbol id="i-folder-open" viewBox="0 0 16 16"><path d="M2 13V3.5h4l1.5 1.6H13V7"/><path d="M2 13l1.9-5.9H15L13 13z"/></symbol>
-    <symbol id="i-folder-plus" viewBox="0 0 16 16"><path d="M2 3.5h4l1.5 1.6H14V13H2z"/><path d="M8 7.5v3.5M6.25 9.25h3.5"/></symbol>
-    <symbol id="i-chev-down" viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></symbol>
-    <symbol id="i-chev-left" viewBox="0 0 16 16"><path d="M10 3L5 8l5 5"/></symbol>
-    <symbol id="i-upload" viewBox="0 0 16 16"><path d="M8 11V3M5 6l3-3 3 3M3 13h10"/></symbol>
-    <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 3v8M5 8l3 3 3-3M3 13h10"/></symbol>
-    <symbol id="i-files" viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="3" rx=".6"/><path d="M3 6v7h10V6M6.5 9h3"/></symbol>
-    <symbol id="i-eye" viewBox="0 0 16 16"><path d="M1.5 8s2.3-4.5 6.5-4.5S14.5 8 14.5 8s-2.3 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></symbol>
-    <symbol id="i-eye-off" viewBox="0 0 16 16"><path d="M2 6.8C3.4 9 5.5 10 8 10s4.6-1 6-3.2"/></symbol>
-    <symbol id="i-list" viewBox="0 0 16 16"><path d="M6 4h8M6 8h8M6 12h8"/><circle cx="2.8" cy="4" r=".6"/><circle cx="2.8" cy="8" r=".6"/><circle cx="2.8" cy="12" r=".6"/></symbol>
-    <symbol id="i-olist" viewBox="0 0 16 16"><path d="M6 4h8M6 8h8M6 12h8"/><path d="M2 3.2l.9-.5v3M1.9 8.9h1.6L1.9 11h1.8" stroke-width="1"/></symbol>
-    <symbol id="i-minus" viewBox="0 0 16 16"><path d="M3.5 8h9"/></symbol>
-    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M3.5 8h9M8 3.5v9"/></symbol>
-    <symbol id="i-spark" viewBox="0 0 16 16"><path d="M8 1.8l1.5 4.2 4.2 1.5-4.2 1.5L8 13.2 6.5 9 2.3 7.5 6.5 6z"/></symbol>
-    <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></symbol>
-    <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9"/></symbol>
-    <symbol id="i-help" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="M6.2 6.3a1.9 1.9 0 1 1 2.7 1.7c-.6.3-.9.7-.9 1.4M8 11.6v.1"/></symbol>
-  </svg>
-
   <!-- Barre de menus -->
   <header id="bar">
-    <button class="ib" id="back" title="Ouvrir un projet"><svg class="ic"><use href="#i-chev-left"/></svg></button>
     <strong class="brand">Typst</strong>
     <nav id="tmenu">
       <button data-m="file">Fichier</button><button data-m="edit">Édition</button>
@@ -47,11 +23,11 @@
   <div id="app">
     <!-- Rail d'icônes -->
     <nav id="rail">
-      <button class="ib big on" id="railfiles" data-side="files" title="Arborescence"><svg class="ic"><use href="#i-files"/></svg></button>
-      <button class="ib big" id="railai" data-side="ai" title="Assistant IA" hidden><svg class="ic"><use href="#i-spark"/></svg></button>
+      <button class="ib big on" id="railfiles" data-side="files" title="Arborescence"><svg class="ic"><use href="/icons/files.svg#icon"/></svg></button>
+      <button class="ib big" id="railai" data-side="ai" title="Assistant IA" hidden><svg class="ic"><use href="/icons/spark.svg#icon"/></svg></button>
+      <button class="ib big compile-face" id="railcompile" data-side="compile" title="Compilation : aucune erreur" aria-label="Compilation : aucune erreur"><svg class="ic"><use id="compileface" href="/icons/serene.svg#icon"/></svg></button>
       <span class="sp"></span>
-      <button class="ib big" id="railhelp" title="Aide"><svg class="ic"><use href="#i-help"/></svg></button>
-      <div class="mark">Typst</div>
+      <button class="ib big" id="railhelp" title="Aide"><svg class="ic"><use href="/icons/help.svg#icon"/></svg></button>
     </nav>
 
     <!-- Panneau Fichiers -->
@@ -59,11 +35,11 @@
       <div class="ph">
         <h2>Fichiers</h2>
         <div class="grp">
-          <button id="new" title="Nouveau fichier (chemin avec dossiers accepté)"><svg class="ic"><use href="#i-file-plus"/></svg></button>
-          <button id="newdir" title="Nouveau dossier"><svg class="ic"><use href="#i-folder-plus"/></svg></button>
-          <button id="more" title="Plus d'actions"><svg class="ic"><use href="#i-chev-down"/></svg></button>
+          <button id="new" title="Nouveau fichier (chemin avec dossiers accepté)"><svg class="ic"><use href="/icons/file-plus.svg#icon"/></svg></button>
+          <button id="newdir" title="Nouveau dossier"><svg class="ic"><use href="/icons/folder-plus.svg#icon"/></svg></button>
+          <button id="more" title="Plus d'actions"><svg class="ic"><use href="/icons/chev-down.svg#icon"/></svg></button>
         </div>
-        <button class="btn sq" id="imgbtn" title="Importer des images"><svg class="ic"><use href="#i-upload"/></svg></button>
+        <button class="btn sq" id="imgbtn" title="Importer des images"><svg class="ic"><use href="/icons/upload.svg#icon"/></svg></button>
       </div>
       <ul id="files"></ul>
     </aside>
@@ -73,18 +49,23 @@
         <h2>Assistant</h2>
         <span id="aistat" class="pill"></span>
         <div class="grp">
-          <button id="aiclear" title="Nouvelle conversation"><svg class="ic"><use href="#i-trash"/></svg></button>
-          <button id="aicfgbtn" title="Configuration"><svg class="ic"><use href="#i-gear"/></svg></button>
+          <button id="aiclear" title="Nouvelle conversation"><svg class="ic"><use href="/icons/trash.svg#icon"/></svg></button>
+          <button id="aicfgbtn" title="Configuration"><svg class="ic"><use href="/icons/gear.svg#icon"/></svg></button>
         </div>
       </div>
       <div id="aimsgs"></div>
       <div id="aibox">
         <textarea id="aiin" rows="3" placeholder="Votre question… (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)"></textarea>
         <div class="row">
-          <label><input type="checkbox" id="aictx" checked> Joindre le fichier ouvert</label>
+          <div class="ai-options"><label><input type="checkbox" id="aictx" checked> Joindre le fichier ouvert</label><label><input type="checkbox" id="aiwrite"> Autoriser l’IA à modifier/créer des fichiers du projet</label></div>
           <button class="btn primary" id="aisend">Envoyer</button>
         </div>
       </div>
+    </aside>
+    <!-- Panneau des diagnostics de compilation -->
+    <aside id="compile-panel">
+      <div class="ph"><h2>Compilation</h2></div>
+      <ul id="compile-items" aria-live="polite"><li class="compile-ok">Aucune erreur</li></ul>
     </aside>
     <div class="grip" id="grip1"></div>
 
@@ -98,17 +79,17 @@
         </div>
         <div class="grp">
           <button data-act="heading" title="Titre (cycle des niveaux)">H</button>
-          <button data-act="bullets" title="Liste à puces"><svg class="ic"><use href="#i-list"/></svg></button>
-          <button data-act="numbers" title="Liste numérotée"><svg class="ic"><use href="#i-olist"/></svg></button>
+          <button data-act="bullets" title="Liste à puces"><svg class="ic"><use href="/icons/list.svg#icon"/></svg></button>
+          <button data-act="numbers" title="Liste numérotée"><svg class="ic"><use href="/icons/olist.svg#icon"/></svg></button>
           <button data-act="math" title="Formule">Σ</button>
           <button data-act="code" title="Code">&lt;&gt;</button>
           <button data-act="ref" title="Référence">@</button>
         </div>
-        <button class="btn wrap-toggle" id="wrapToggle" type="button" aria-pressed="false" title="Retour à la ligne (Alt+Z)">↵ Retour</button>
       </div>
       <div id="edwrap">
         <div id="curline"></div>
         <pre id="ln" aria-hidden="true"></pre>
+        <div id="measure" aria-hidden="true"></div>
         <pre id="hl" aria-hidden="true"></pre>
         <textarea id="editor" wrap="off" spellcheck="false" placeholder="Ouvrez un fichier…"></textarea>
       </div>
@@ -119,31 +100,21 @@
     <!-- Aperçu -->
     <section id="preview-col">
       <div class="tb">
-        <button class="btn" id="pdf" title="Exporter en PDF"><svg class="ic"><use href="#i-download"/></svg> PDF</button>
-        <span id="status"></span>
         <div class="grp zoom">
-          <button id="zout" title="Zoom arrière"><svg class="ic"><use href="#i-minus"/></svg></button>
+          <button id="zout" title="Zoom arrière"><svg class="ic"><use href="/icons/minus.svg#icon"/></svg></button>
           <button id="zval" title="Revenir à 100 % (Ctrl + molette pour zoomer)">100%</button>
-          <button id="zin" title="Zoom avant"><svg class="ic"><use href="#i-plus"/></svg></button>
+          <button id="zin" title="Zoom avant"><svg class="ic"><use href="/icons/plus.svg#icon"/></svg></button>
         </div>
+        <button class="btn icon-only" id="previewToggle" title="Masquer l’aperçu PDF" aria-label="Masquer l’aperçu PDF" aria-pressed="false"><svg class="ic"><use href="/icons/eye-off.svg#icon"/></svg></button>
+        <button class="btn icon-only" id="pdf" title="Exporter en PDF" aria-label="Exporter en PDF"><svg class="ic"><use href="/icons/share.svg#icon"/></svg></button>
       </div>
       <div id="preview"></div>
     </section>
   </div>
 
+  
   <input type="file" id="imgin" accept="image/*" multiple hidden>
   <div id="menu" hidden></div>
-
-  <dialog id="picker">
-    <h2>Ouvrir un projet</h2>
-    <input id="pickpath" spellcheck="false" title="Entrée pour naviguer vers ce chemin">
-    <ul id="picklist"></ul>
-    <p id="pickerr"></p>
-    <div class="row">
-      <button class="btn" id="pickcancel">Annuler</button>
-      <button class="btn primary" id="pickopen">Ouvrir ce dossier</button>
-    </div>
-  </dialog>
 
   <dialog id="aicfg">
     <h2>Configuration de l'assistant</h2>
@@ -168,6 +139,18 @@
     </div>
   </dialog>
 
+  <dialog id="projectdlg">
+    <h2>Ouvrir un projet</h2><p>Choisissez un dossier sur le serveur, ou saisissez son chemin.</p>
+    <label for="projectpath">Chemin du dossier</label><input id="projectpath" spellcheck="false" placeholder="/chemin/vers/mon-projet">
+    <div class="row"><button class="btn" id="projectcancel">Annuler</button><button class="btn" id="projectbrowse">Parcourir…</button><button class="btn primary" id="projectopen">Ouvrir</button></div>
+  </dialog>
+  <dialog id="confirmdlg"><h2 id="confirmtitle">Confirmation</h2><p id="confirmtext"></p><div class="row"><button class="btn" id="confirmno">Annuler</button><button class="btn primary" id="confirmyes">Confirmer</button></div></dialog>
+  <dialog id="errdlg">
+    <h2 id="errtitle">Erreur</h2>
+    <p id="errmsg"></p>
+    <form method="dialog" class="row"><button class="btn primary">Fermer</button></form>
+  </dialog>
+
   <dialog id="gitdlg">
     <h2 id="gittitle"></h2>
     <ul id="gitlist"></ul>
@@ -184,6 +167,7 @@
       <li>Glisser-déposer pour déplacer fichiers et dossiers</li>
       <li>Images : bouton d'import, glisser-déposer ou coller dans l'éditeur</li>
       <li>Menu AI › Enable : assistant local ; le bouton ✦ du rail ouvre le panneau</li>
+      <li><a href="https://typst.app/docs/tutorial/" target="_blank" rel="noopener">Tutoriel Typst</a></li>
       <li>Menu Git : commit, pull, push, branches. Couleurs : <span class="g-c">à jour</span>,
           <span class="g-m">modifié</span>, <span class="g-u">non suivi</span>, <span class="g-i">ignoré</span></li>
       <li>L'œil désigne le fichier principal (compilé) ; cliquez pour changer</li>
