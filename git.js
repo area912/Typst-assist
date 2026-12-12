@@ -1,6 +1,6 @@
 /* Intégration Git : menu « Git » (init, commit, pull, push, branches, anciens commits, dépôt distant).
    Le statut des fichiers arrive avec l'arborescence (gitSt, voir app.js) ; ce fichier gère les actions.
-   Dernière modification : 2026-12-10 23:12 */
+   Dernière modification : 2026-12-11 17:07 */
 const gdlg = $("#gitdlg"), glist = $("#gitlist");
 
 // Recharge l'arborescence et, si demandé, le fichier ouvert (le disque a pu changer : checkout, pull).
@@ -12,16 +12,17 @@ async function gitReload(reloadFile) {
 }
 
 // Action Git : sauvegarde d'abord, bloque l'éditeur pendant l'action, puis recharge.
+// (corrigé : statusEl n'existait pas, toute action Git plantait avant d'atteindre le serveur)
 async function gitDo(op, body, reloadFile = false) {
   clearTimeout(timer); ed.readOnly = true;
   try {
     if (current) await compile(); else await inflight;
-    statusEl.textContent = "Git…";
+    toast("Git…");
     const r = await (await api("/api/git/" + op, { method: "POST", body })).json();
-    statusEl.textContent = "✓ " + (r.msg || "Git");
+    toast("✓ " + (r.msg || "Git"));
     return r;
   } catch (e) {
-    statusEl.textContent = "✗ Git"; showError(e.message, "Erreur Git"); return null;
+    showError(e.message, "Erreur Git"); return null;
   } finally {
     ed.readOnly = false;
     await gitReload(reloadFile).catch(() => {});

@@ -1,7 +1,7 @@
-/* Dernière modification : 2026-12-10 23:12 */
+/* Dernière modification : 2026-12-12 22:10 */
 /* Logique client : menus, arborescence, éditeur, compilation, zoom et panneaux. */
 const $ = s => document.querySelector(s);
-const ed = $("#editor"), hl = $("#hl"), ln = $("#ln"), curEl = $("#curline"), prev = $("#preview"),
+const ed = $("#editor"), edwrap = $("#edwrap"), hl = $("#hl"), ln = $("#ln"), curEl = $("#curline"), prev = $("#preview"),
       logEl = $("#log"), listEl = $("#files"), side = $("#files-panel"), measure = $("#measure"),
       compileItems = $("#compile-items"), compileFace = $("#compileface"), railCompile = $("#railcompile"),
       menu = $("#menu"), crumbEl = $("#crumb"), appEl = $("#app");
@@ -29,7 +29,7 @@ function icon(name, cls = "") {                     // icône indépendante, ser
 // ---------- Éditeur : couche colorée, numéros de ligne, ligne courante, parenthèse liée ----------
 const LH = 18, PADY = 8;                            // doivent correspondre au CSS (line-height, padding)
 let lines = 0, curLine = 1, syncPending = true;
-let wrapLines = localStorage.getItem("typst-wrap-lines") === "1";
+let wrapLines = localStorage.getItem("typst-wrap-lines") !== "0";   // retour à la ligne actif par défaut (Alt+Z)
 function syncScroll() {
   hl.scrollTop = ln.scrollTop = ed.scrollTop; hl.scrollLeft = ed.scrollLeft;
   const nums = [...ln.children];
@@ -38,7 +38,7 @@ function syncScroll() {
   curEl.style.transform = `translateY(${top - ed.scrollTop}px)`;
 }
 function syncGutter(text) {
-  const rows = text.split("\n"), width = Math.max(0, ed.clientWidth - 64);
+  const rows = text.split("\n"), width = Math.max(0, ed.clientWidth - 64);   // largeur utile du textarea (64 = marges du texte)
   measure.style.width = width + "px";
   const frag = document.createDocumentFragment();
   rows.forEach((line, i) => {
@@ -63,7 +63,8 @@ const scheduleSync = () => { if (!raf) raf = requestAnimationFrame(sync); };
 function onInput() { dirty = true; scheduleSync(); clearTimeout(timer); timer = setTimeout(compile, 400); }
 function setWrapLines(on) {
   wrapLines = !!on;
-  $("#edwrap").classList.toggle("wrap-lines", wrapLines);
+  edwrap.classList.toggle("wrap-lines", wrapLines);
+  ed.wrap = wrapLines ? "soft" : "off";
   localStorage.setItem("typst-wrap-lines", wrapLines ? "1" : "0");
   syncPending = true; scheduleSync();
 }
@@ -72,7 +73,9 @@ ed.addEventListener("input", onInput);
 ["keyup", "mouseup", "focus", "blur"].forEach(ev => ed.addEventListener(ev, scheduleSync));
 document.addEventListener("selectionchange", () => { if (document.activeElement === ed) scheduleSync(); });
 ed.addEventListener("scroll", syncScroll);
-new ResizeObserver(() => { syncPending = true; scheduleSync(); }).observe(ed);
+// Le conteneur bouge quand la grille est redimensionnée ou l’aperçu masqué.
+new ResizeObserver(() => { syncPending = true; scheduleSync(); }).observe(edwrap);
+setWrapLines(wrapLines);                            // applique l'état mémorisé dès le démarrage (il ne l'était jamais)
 
 // Suggestions légères Typst, filtrées autour du curseur sans dépendance externe.
 const HINTS = [
@@ -81,11 +84,13 @@ const HINTS = [
   ...['sqrt','root','frac','sum','product','integral','infinity','pi','theta','alpha','beta','gamma','delta','sigma','lambda','arrow','plus.minus','times','dot','hat','vec','mat','cases','floor','ceil','abs','norm','round','trunc','sin','cos','tan','log','ln','exp','mod','and','or','not','forall','exists','in','subset','union','intersect','tilde','cal','bb','op'].map(x=>({word:x,kind:'mathématiques'})),
   ...['strong','emph','underline','strike','smallcaps','super','sub','raw','link','ref','label','footnote','h','l','p'].map(x=>({word:x,kind:'markup'}))
 ];
-const hintBox = document.createElement('div'); hintBox.id='typst-hints'; hintBox.hidden=true; $("#edwrap").append(hintBox);
+const hintBox = document.createElement('div'); hintBox.id='typst-hints'; hintBox.hidden=true; edwrap.append(hintBox);
 let hintItems=[], hintIndex=0, hintRange=null;
+let hintsOn = localStorage.getItem("typst-hints") === "1";   // autocomplétion : désactivée par défaut
+const toggleHints = () => { hintsOn = !hintsOn; localStorage.setItem("typst-hints", hintsOn ? "1" : "0"); hideHints(); };
 function hideHints(){ hintBox.hidden=true; hintRange=null; }
 function showHints(){
-  if(document.activeElement!==ed || ed.selectionStart!==ed.selectionEnd) return hideHints();
+  if(!hintsOn || document.activeElement!==ed || ed.selectionStart!==ed.selectionEnd) return hideHints();
   const pos=ed.selectionStart, before=ed.value.slice(0,pos), m=/(#([\p{L}\w.-]*)|([\p{L}_][\w.-]*))$/u.exec(before);
   if(!m) return hideHints();
   const context=m[1]?.startsWith('#')?'#': m[0].startsWith('#')?'#':'plain';
@@ -162,6 +167,18 @@ function editLines(fn) {                            // transforme chaque ligne t
   ed.setSelectionRange(s, e); ins(out); ed.setSelectionRange(s, s + out.length); scheduleSync();
 }
 const togglePrefix = p => editLines(l => (l.startsWith(p) ? l.slice(p.length) : p + l));
+function toggleComments() {                         // Ctrl+Q : bascule //, annulable et sélection conservée
+  const v = ed.value, a = ed.selectionStart, b = ed.selectionEnd;
+  const start = a === 0 ? 0 : v.lastIndexOf("\n", a - 1) + 1;
+  let end = v.indexOf("\n", b); if (end < 0) end = v.length;
+  const lines = v.slice(start, end).split("\n"), remove = lines.every(l => /^\s*\/\//.test(l));
+  const starts=[]; let cursor=start;
+  for (const line of lines) { starts.push(cursor); cursor += line.length + 1; }
+  const changed=lines.map(l => remove ? /^([ \t]*)\/\//.test(l) : l.length>0);
+  const out = lines.map((l,i) => remove ? l.replace(/^([ \t]*)\/\//, "$1") : l.replace(/^(?=.)/, "//")).join("\n");
+  const shift=pos=>changed.reduce((n,on,i)=>n+(on&&starts[i]<pos?(remove?-2:2):0),0);
+  ed.setSelectionRange(start, end); ins(out); ed.setSelectionRange(Math.max(start,a+shift(a)), Math.min(start+out.length,b+shift(b))); scheduleSync();
+}
 const ACTIONS = {
   bold: () => wrapSel("*", "*"), italic: () => wrapSel("_", "_"), underline: () => wrapSel("#underline[", "]"),
   heading: () => editLines(l => { const n = (/^(=+) /.exec(l) || [])[1]?.length || 0; return n === 0 ? "= " + l : n >= 3 ? l.slice(n + 1) : "=" + l; }),
@@ -186,6 +203,8 @@ ed.addEventListener("keydown", e => {
     e.preventDefault(); document.execCommand("insertText", false, "  ");
   } else if (mod && k === "s") {
     e.preventDefault(); clearTimeout(timer); compile();
+  } else if (mod && k === "q") {
+    e.preventDefault(); toggleComments();
   } else if (mod && "biu".includes(k) && k.length === 1) {
     e.preventDefault(); ACTIONS[{ b: "bold", i: "italic", u: "underline" }[k]]();
   } else autoClose(e);
@@ -205,7 +224,7 @@ async function refresh(poll = false) {
   const changed = s !== sig; sig = s;
   if (d.root !== root) {                            // autre projet : on repart de zéro
     root = d.root;
-    current = null; ed.value = ""; sync(); selDir = ""; collapsed.clear(); prev.replaceChildren();
+    current = null; ed.value = ""; sync(); selDir = ""; collapsed.clear(); prev.replaceChildren(); pending = null;
     main = localStorage.getItem("typst-main:" + root) || "main.typ";
   }
   files = d.files; dirs = d.dirs; gitSt = d.git;
@@ -256,7 +275,8 @@ function renderTree() {
   dirs.forEach(node);
   files.forEach(f => (dirOf(f) ? node(dirOf(f)) : tree).files.push(f));
   const rows = [];
-  (function walk(n, prefix, depth) {                // dossiers d'abord, puis fichiers
+  (function walk(n, prefix, depth) {                // ligne de saisie, puis dossiers, puis fichiers
+    if (pending && pending.dir === prefix.replace(/\/$/, "")) rows.push(editRow(depth));
     for (const name of Object.keys(n.dirs).sort()) {
       const path = prefix + name;
       rows.push(row(path, true, depth));
@@ -264,8 +284,55 @@ function renderTree() {
     }
     for (const f of n.files.sort()) rows.push(row(f, false, depth));
   })(tree, "", 0);
-  listEl.replaceChildren(...rows);
+  rendering = true; listEl.replaceChildren(...rows); rendering = false;
+  const inp = listEl.querySelector("li.edit input");   // garde le focus sur la saisie en cours
+  if (inp && document.activeElement !== inp) { inp.focus(); inp.setSelectionRange(pending.caret, pending.caret); inp.scrollIntoView({ block: "nearest" }); }
   crumb();
+}
+
+// ---------- Création en ligne (fichier / dossier) sans pop-up ----------
+let pending = null, rendering = false;              // pending : { dir, kind, value, caret }
+function startInline(dir, kind, value, caret) {
+  if (!root) return;
+  if (dir) collapsed.delete(dir);
+  pending = { dir, kind, value, caret }; renderTree();
+}
+function editRow(depth) {
+  const li = document.createElement("li"), inp = document.createElement("input");
+  li.className = "edit"; li.style.paddingLeft = 14 + depth * 16 + "px";
+  inp.value = pending.value; inp.spellcheck = false;
+  inp.placeholder = pending.kind === "file" ? "nom.typ" : "nom du dossier";
+  li.append(icon(pending.kind === "file" ? "file" : "folder"), inp);
+  li.onclick = li.oncontextmenu = e => e.stopPropagation();
+  inp.oninput = () => { pending.value = inp.value; pending.caret = inp.selectionStart; inp.classList.remove("bad"); inp.title = ""; };
+  inp.onkeydown = e => {
+    e.stopPropagation();
+    if (e.key === "Enter") { e.preventDefault(); commitInline(inp); }
+    else if (e.key === "Escape") { e.preventDefault(); cancelInline(); }
+  };
+  inp.onblur = () => { if (pending && !pending.busy && !rendering) commitInline(inp, true); };   // clic ailleurs = valider
+  return li;
+}
+function cancelInline() { pending = null; renderTree(); }
+async function commitInline(inp, fromBlur = false) {
+  const p = pending; if (!p || p.busy) return;
+  const v = clean(inp.value);
+  if (!v || /^\.typ$/i.test(v)) return cancelInline();         // rien saisi
+  const path = withDir(p.dir) + v;
+  if (files.includes(path) || dirs.includes(path)) {
+    if (fromBlur) { cancelInline(); toast("« " + path + " » existe déjà"); }
+    else { inp.classList.add("bad"); inp.title = "Ce nom existe déjà"; }
+    return;
+  }
+  p.busy = true;
+  try {
+    if (p.kind === "file") await api(url("/api/file", path), { method: "PUT", body: "" });
+    else await api(url("/api/mkdir", path), { method: "POST" });
+  } catch (e) { pending = null; renderTree(); return showError(e.message, "Création impossible"); }
+  pending = null;
+  if (p.kind === "dir") { selDir = path; collapsed.delete(path); }
+  await refresh();
+  if (p.kind === "file") openFile(path);
 }
 
 function row(path, isDir, depth) {
@@ -325,6 +392,13 @@ side.ondrop = e => dropOn(e, "");
 // Évite que le navigateur ouvre un fichier lâché en dehors de l'éditeur
 window.addEventListener("dragover", e => e.preventDefault());
 window.addEventListener("drop", e => e.preventDefault());
+
+// ---------- Message bref (statut Git, projet…) ----------
+let toastTimer = 0;
+function toast(msg, ms = 3000) {
+  const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), ms);
+}
 
 // ---------- Dialogues d’erreur et fermeture ----------
 function showError(message, title = "Erreur") {
@@ -396,13 +470,14 @@ side.oncontextmenu = e => {                         // clic-droit dans la zone v
 const cmd = c => { ed.focus(); document.execCommand(c); };
 const filesOn = () => !appEl.classList.contains("nofiles");
 const TOP = {
-  file: () => [["Ouvrir un projet…", openPicker], "-", ["Sauvegarder le fichier courant", saveCurrent], ["Tout sauvegarder", saveAll], [(localStorage.getItem("typst-autosave") !== "off" ? "✓ " : "    ") + "Sauvegarde automatique (15 min)", toggleAutosave], "-", ["Nouveau fichier…", () => newFile(selDir)],
+  file: () => [["Nouveau projet…", () => openPicker("new")], ["Ouvrir un projet…", () => openPicker()], "-", ["Sauvegarder le fichier courant", saveCurrent], ["Tout sauvegarder", saveAll], [(localStorage.getItem("typst-autosave") !== "off" ? "✓ " : "    ") + "Sauvegarde automatique (15 min)", toggleAutosave], "-", ["Nouveau fichier…", () => newFile(selDir)],
                ["Nouveau dossier…", () => newDir(selDir)], ["Importer des images…", () => $("#imgin").click()],
                "-", ["Exporter en PDF", exportPdf], "-", ["Quitter l’application", quitApplication]],
   edit: () => [["Annuler", () => cmd("undo")], ["Rétablir", () => cmd("redo")], "-",
                ["Tout sélectionner", () => { ed.focus(); ed.select(); }]],
   view: () => [[(filesOn() && appEl.dataset.side === "files" ? "✓ " : "    ") + "Arborescence", toggleFiles],
-               [(wrapLines ? "✓ " : "    ") + "Retour à la ligne  (Alt+Z)", () => setWrapLines(!wrapLines)], "-", ["Zoom avant", () => zoomBy(.1)],
+               [(wrapLines ? "✓ " : "    ") + "Retour à la ligne  (Alt+Z)", () => setWrapLines(!wrapLines)],
+               [(hintsOn ? "✓ " : "    ") + "Autocomplétion", toggleHints], "-", ["Zoom avant", () => zoomBy(.1)],
                ["Zoom arrière", () => zoomBy(-.1)], ["Zoom 100 %", () => setZoom(1)]],
   help: () => [["Raccourcis et astuces", () => $("#help").showModal()], ["Tutoriel Typst (nouvel onglet)", () => window.open("https://typst.app/docs/tutorial/", "_blank", "noopener")]],
 };
@@ -476,18 +551,8 @@ async function openFile(name) {
   } catch (e) { showError("Impossible d’ouvrir ce fichier : " + e.message); }
 }
 
-async function newFile(dir) {
-  const name = clean(prompt("Chemin du fichier (ex. chapitres/intro.typ)", withDir(dir)) || "");
-  if (!name) return;
-  if (!files.includes(name)) await api(url("/api/file", name), { method: "PUT", body: "" });   // pas d'écrasement
-  await refresh(); openFile(name);
-}
-async function newDir(dir) {
-  const name = clean(prompt("Nom du dossier (ex. chapitres/annexes)", withDir(dir)) || "");
-  if (!name) return;
-  await api(url("/api/mkdir", name), { method: "POST" });
-  selDir = name; collapsed.delete(name); refresh();
-}
+const newFile = dir => startInline(dir, "file", ".typ", 0);   // « .typ » présaisi, curseur avant l'extension
+const newDir = dir => startInline(dir, "dir", "", 0);
 function setMain(path) {
   main = path; localStorage.setItem("typst-main:" + root, main); refresh(); compile();
 }
@@ -498,7 +563,8 @@ $("#more").onclick = e => {
   e.stopPropagation();
   const r = e.currentTarget.getBoundingClientRect();
   showMenu(r.left, r.bottom + 4, [["Nouveau fichier…", () => newFile(selDir)], ["Nouveau dossier…", () => newDir(selDir)],
-                                  ["Importer des images…", () => $("#imgin").click()], "-", ["Ouvrir un projet…", openPicker]]);
+                                  ["Importer des images…", () => $("#imgin").click()], "-",
+                                  ["Nouveau projet…", () => openPicker("new")], ["Ouvrir un projet…", () => openPicker()]]);
 };
 
 async function remove(path, isDir) {
@@ -526,9 +592,69 @@ async function rename(path) {
   if (to && to !== path) await movePath(path, to);
 }
 
-// ---------- Ouverture locale d'un projet par chemin (sans téléversement) ----------
-function openPicker() { $("#projectpath").value = root || ""; $("#projectdlg").showModal(); }
-$("#projectcancel").onclick = () => $("#projectdlg").close();
+// ---------- Navigateur de dossiers côté serveur (aucun téléversement) ----------
+let pickMode = "open";                             // "open" = ouvrir un dossier, "new" = créer un projet dedans
+let browsePath = "", browseFolders = [], browseVisible = [], browseRecent = [], browsePlaces = [], browseIndex = -1;
+const pathEsc = p => encodeURIComponent(p);
+function renderCrumbs(path) {
+  const host = $("#path-crumbs"), parts = path.split(/[\\/]/).filter(Boolean), sep = path.includes("\\") ? "\\" : "/";
+  const rootPart = path.startsWith("/") ? "/" : (parts.shift() || "") + sep;
+  const nodes = [];
+  const rootBtn = document.createElement("button"); rootBtn.textContent = rootPart; rootBtn.onclick = () => browseTo(rootPart); nodes.push(rootBtn);
+  let cur = rootPart;
+  for (const part of parts) { cur = cur === rootPart ? cur + part : cur.replace(/[\\/]$/, "") + sep + part; const crumbPath=cur; const b=document.createElement("button"); b.textContent=part; b.onclick=()=>browseTo(crumbPath); nodes.push(document.createTextNode(" / "),b); }
+  host.replaceChildren(...nodes); $("#projectpath").value = path;
+}
+function renderFolders() {
+  const host=$("#folder-list"), q=$("#folder-search").value.trim().toLocaleLowerCase();
+  const items=browseVisible=browseFolders.filter(x=>x.name.toLocaleLowerCase().includes(q));
+  $("#folder-count").textContent=`${items.length} dossier${items.length===1?"":"s"}`;
+  if (!items.length) { host.innerHTML='<div class="browser-empty">Aucun dossier correspondant</div>'; browseIndex=-1; return; }
+  host.replaceChildren(...items.map((it,i)=>{const b=document.createElement("button");b.type="button";b.className="folder-card"+(browseIndex===i?" selected":"");b.setAttribute("role","option");b.setAttribute("aria-selected",String(browseIndex===i));b.innerHTML='<span class="folder-glyph">▰</span><span class="folder-name"></span><span class="folder-chevron">›</span>';b.querySelector('.folder-name').textContent=it.name;b.onclick=()=>{browseIndex=i;host.querySelectorAll(".folder-card").forEach((node,j)=>{node.classList.toggle("selected",j===i);node.setAttribute("aria-selected",String(j===i));});};b.ondblclick=()=>browseTo(it.path);return b;}));
+}
+async function browseTo(path) {
+  try {
+    const hidden=$("#show-hidden").checked, data=await (await api(`/api/browse?path=${pathEsc(path)}&hidden=${hidden?1:0}`)).json();
+    browsePath=data.path; browseFolders=data.folders; browseIndex=-1; renderCrumbs(data.path); renderFolders();
+    $("#browser-status").textContent=data.truncated?"Liste limitée aux 5 000 premiers dossiers":pickMode==="new"?"Le projet sera créé dans ce dossier":"Double-cliquez pour parcourir · Entrée pour ouvrir";
+    $("#projectpath").hidden=true;
+    $(".browser-content")?.scrollTo(0,0);
+  } catch(e) { $("#browser-status").textContent=e.message; }
+}
+function renderPlaces() {
+  const host=$("#places"), groups=[["Emplacements",browsePlaces],["Récents",browseRecent]];
+  host.replaceChildren(...groups.flatMap(([label,items])=>{const h=document.createElement("div");h.className="place-group-title";h.textContent=label;return [h,...items.map(x=>{const b=document.createElement("button");b.className="place-item"+(browsePath===x.path?" active":"");b.innerHTML=`<span>${x.icon==="recent"?"◷":x.icon==="drive"?"▣":"⌂"}</span>`;const t=document.createElement("span");t.textContent=x.label;b.append(t);b.title=x.path;b.onclick=()=>browseTo(x.path);return b;})];}));
+}
+async function openPicker(mode = "open") {
+  pickMode = mode; const isNew = mode === "new";
+  $("#projecttitle").textContent = isNew ? "Nouveau projet" : "Ouvrir un dossier";
+  $("#projectopen").textContent = isNew ? "Créer le projet" : "Ouvrir ce dossier";
+  $("#newproj").hidden = !isNew; $("#newprojname").value = "";
+  try { const data=await (await api("/api/places")).json(); browsePlaces=data.places; browseRecent=data.recent; renderPlaces();
+    const initial=root||browsePlaces.find(x=>x.id==="home")?.path||"/"; $("#folder-search").value=""; $("#show-hidden").checked=false; $("#projectdlg").showModal(); await browseTo(initial); $(isNew ? "#newprojname" : "#folder-search").focus();
+  } catch(e) { showError(e.message,"Ouverture du navigateur impossible"); }
+}
+$("#projectcancel").onclick=()=>$("#projectdlg").close();
+$("#folder-search").oninput=()=>{browseIndex=-1;renderFolders();};
+$("#show-hidden").onchange=()=>browseTo(browsePath);
+$("#path-edit").onclick=()=>{const x=$("#projectpath");x.hidden=false;x.focus();x.select();};
+$("#path-go").onclick=()=>browseTo($("#projectpath").value.trim());
+$("#projectpath").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();browseTo(e.currentTarget.value.trim());}};
+$("#folder-list").tabIndex=0;
+$("#folder-list").onkeydown=e=>{if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();e.stopPropagation();browseIndex=Math.max(0,Math.min(browseFolders.length-1,browseIndex+(e.key==="ArrowDown"?1:-1)));renderFolders();$("#folder-list").children[browseIndex]?.focus();}else if(e.key==="Enter"){e.preventDefault();const f=browseVisible[browseIndex];if(f)browseTo(f.path);else openSelected();}else if(e.key==="Backspace"){e.preventDefault();browseTo(browsePath.replace(/[\\/][^\\/]+[\\/]?$/,"")||"/");}};
+async function openSelected(){
+  const path=$("#projectpath").value.trim()||browsePath; if(!path) return;
+  if (pickMode === "new") {                         // crée <dossier courant>/<nom> avec un main.typ
+    const name = $("#newprojname").value.trim();
+    if (!name) { $("#browser-status").textContent = "Indiquez le nom du projet."; return $("#newprojname").focus(); }
+    try { await switchProject("/api/new-project", { parent: path, name }); $("#projectdlg").close(); toast("Projet « " + name + " » créé"); }
+    catch (e) { $("#browser-status").textContent = e.message; }
+    return;
+  }
+  try{$("#projectdlg").close();await switchProject("/api/open-path",{path});}catch(e){showError(e.message,"Ouverture du projet impossible");}
+}
+$("#projectopen").onclick=openSelected;
+$("#projectdlg").onkeydown=e=>{if(e.key==="Enter"&&e.target!==$("#projectpath")){e.preventDefault();const focused=document.activeElement?.closest(".folder-card");if(focused){browseTo(browseVisible[[...$("#folder-list").children].indexOf(focused)].path);}else openSelected();}else if(e.key==="ArrowDown"&&document.activeElement!==$("#folder-list")){ $("#folder-list").focus(); }};
 async function switchProject(urlPath, body) {
   clearTimeout(timer); if (current && dirty) await compile();
   await api(urlPath, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
@@ -536,19 +662,6 @@ async function switchProject(urlPath, body) {
   if (main.endsWith(".typ") && files.includes(main)) await openFile(main); else await compile();
   await gitReload?.(false).catch(() => {});
 }
-$("#projectbrowse").onclick = async () => {
-  try {
-    const r = await (await api("/api/project-dialog", { method: "POST" })).json();
-    if (r.cancelled) { showError("Sélecteur natif indisponible ou aucun dossier choisi. Saisissez le chemin du projet.", "Ouvrir un projet"); return; }
-    $("#projectdlg").close(); current = null; dirty = false; sig = ""; await refresh();
-    if (main.endsWith(".typ") && files.includes(main)) await openFile(main); else compile();
-  } catch (e) { showError(e.message, "Ouvrir un projet"); }
-};
-$("#projectopen").onclick = async () => {
-  const path = $("#projectpath").value.trim(); if (!path) return;
-  try { $("#projectdlg").close(); await switchProject("/api/open-path", { path }); }
-  catch (e) { showError(e.message, "Ouverture du projet impossible"); }
-};
 
 // ---------- Images ----------
 const snippet = path => `#image("/${path}", width: 80%)\n`;   // chemin depuis la racine du projet
@@ -692,6 +805,6 @@ $("#pdf").onclick = exportPdf;
 
 // ---------- Démarrage et surveillance du disque ----------
 refresh().then(() => { if (main.endsWith(".typ") && files.includes(main)) openFile(main); else compile(); });
-setInterval(() => { if (!document.hidden && !dragging) refresh(true).catch(() => {}); }, 2000);
-window.addEventListener("focus", () => { if (!dragging) refresh(true).catch(() => {}); });
+setInterval(() => { if (!document.hidden && !dragging && !pending && !document.body.classList.contains("ai-generating")) refresh(true).catch(() => {}); }, 2000);
+window.addEventListener("focus", () => { if (!dragging && !pending) refresh(true).catch(() => {}); });
 window.addEventListener("unhandledrejection", e => showError(e.reason?.message || String(e.reason), "Erreur"));

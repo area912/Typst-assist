@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Dernière modification : 2026-12-10 23:12 -->
+<!-- Dernière modification : 2026-12-12 23:42 (heure de Paris) -->
 <html lang="fr">
 <head>
   <meta charset="utf-8">
@@ -49,6 +49,7 @@
         <h2>Assistant</h2>
         <span id="aistat" class="pill"></span>
         <div class="grp">
+          <button id="aimodelcfg" title="Instructions et paramètres du modèle actif">⚙</button>
           <button id="aiclear" title="Nouvelle conversation"><svg class="ic"><use href="/icons/trash.svg#icon"/></svg></button>
           <button id="aicfgbtn" title="Configuration"><svg class="ic"><use href="/icons/gear.svg#icon"/></svg></button>
         </div>
@@ -57,7 +58,7 @@
       <div id="aibox">
         <textarea id="aiin" rows="3" placeholder="Votre question… (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)"></textarea>
         <div class="row">
-          <div class="ai-options"><label><input type="checkbox" id="aictx" checked> Joindre le fichier ouvert</label><label><input type="checkbox" id="aiwrite"> Autoriser l’IA à modifier/créer des fichiers du projet</label></div>
+          <div class="ai-options"><span class="ai-context-note">Le fichier courant est toujours joint au contexte.</span><label><input type="checkbox" id="aiwrite"> Autoriser l’IA à modifier/créer des fichiers du projet</label></div>
           <button class="btn primary" id="aisend">Envoyer</button>
         </div>
       </div>
@@ -115,6 +116,7 @@
   
   <input type="file" id="imgin" accept="image/*" multiple hidden>
   <div id="menu" hidden></div>
+  <div id="toast" role="status" hidden></div>
 
   <dialog id="aicfg">
     <h2>Configuration de l'assistant</h2>
@@ -128,6 +130,7 @@
       <small>Libère la RAM et la VRAM après cette durée sans question. 0 = jamais.</small>
       <label for="cfctx">Contexte (tokens)</label><input id="cfctx" type="number" min="512" step="512">
       <label for="cfthreads">Threads CPU</label><input id="cfthreads" type="number" min="1">
+      <label for="cfthreads_batch">Threads de traitement par lot</label><input id="cfthreads_batch" type="number" min="0"><small>0 = réglage llama.cpp par défaut ; augmentez prudemment si des cœurs sont disponibles.</small>
       <label for="cftemp">Température</label><input id="cftemp" type="number" min="0" max="2" step="0.1">
       <label for="cfmax_tokens">Réponse max (tokens)</label><input id="cfmax_tokens" type="number" min="64" step="64">
       <label for="cfkv">Cache 8 bits</label><label><input id="cfkv" type="checkbox"> réduit la VRAM utilisée par le contexte</label>
@@ -139,10 +142,24 @@
     </div>
   </dialog>
 
-  <dialog id="projectdlg">
-    <h2>Ouvrir un projet</h2><p>Choisissez un dossier sur le serveur, ou saisissez son chemin.</p>
-    <label for="projectpath">Chemin du dossier</label><input id="projectpath" spellcheck="false" placeholder="/chemin/vers/mon-projet">
-    <div class="row"><button class="btn" id="projectcancel">Annuler</button><button class="btn" id="projectbrowse">Parcourir…</button><button class="btn primary" id="projectopen">Ouvrir</button></div>
+  <dialog id="modelsettings" aria-labelledby="msTitle">
+    <h2 id="msTitle">Réglages du modèle — <span id="msmodel"></span></h2>
+    <div class="form model-form">
+      <label for="msprompt">Instructions système</label><textarea id="msprompt" rows="8" maxlength="20000" spellcheck="true"></textarea>
+      <label for="msctx">Contexte (tokens)</label><input id="msctx" type="number" min="512" max="262144" step="512">
+      <label for="mstemp">Température</label><input id="mstemp" type="number" min="0" max="2" step="0.1">
+      <small>Paramètres enregistrés séparément pour le modèle sélectionné ; un changement de contexte recharge le serveur local.</small>
+    </div>
+    <p id="mserr"></p>
+    <div class="row"><button class="btn" id="mscCancel">Annuler</button><button class="btn primary" id="mscSave">Enregistrer</button></div>
+  </dialog>
+
+  <dialog id="projectdlg" class="browser-dialog" aria-labelledby="projecttitle">
+    <div class="browser-head"><div><span class="eyebrow">ESPACE DE TRAVAIL</span><h2 id="projecttitle">Ouvrir un dossier</h2></div><button class="browser-close" id="projectcancel" aria-label="Fermer">×</button></div>
+    <div class="browser-path"><button id="path-edit" title="Modifier le chemin">⌖</button><div id="path-crumbs" class="path-crumbs"></div><input id="projectpath" spellcheck="false" placeholder="/chemin/vers/mon-projet" hidden><button id="path-go">Aller</button></div>
+    <div class="browser-body"><nav id="places" class="places" aria-label="Emplacements"></nav><section class="browser-content"><div class="browser-tools"><input id="folder-search" type="search" placeholder="Filtrer les dossiers…" aria-label="Filtrer les dossiers"><label class="hidden-toggle"><input type="checkbox" id="show-hidden"> Dossiers cachés</label><span id="folder-count"></span></div><div id="folder-list" class="folder-list" role="listbox" aria-label="Dossiers"></div></section></div>
+    <div class="browser-foot"><span id="browser-status">Double-cliquez pour parcourir · Entrée pour ouvrir</span>
+      <div class="foot-actions"><label id="newproj" hidden>Nom <input id="newprojname" spellcheck="false" placeholder="mon-projet"></label><button class="btn primary" id="projectopen">Ouvrir ce dossier</button></div></div>
   </dialog>
   <dialog id="confirmdlg"><h2 id="confirmtitle">Confirmation</h2><p id="confirmtext"></p><div class="row"><button class="btn" id="confirmno">Annuler</button><button class="btn primary" id="confirmyes">Confirmer</button></div></dialog>
   <dialog id="errdlg">
@@ -161,12 +178,12 @@
     <h2>Aide</h2>
     <ul class="help">
       <li><kbd>Ctrl</kbd>+<kbd>S</kbd> recompiler · <kbd>Tab</kbd> indenter · <kbd>Alt</kbd>+<kbd>Z</kbd> retour à la ligne</li>
-      <li><kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd> gras, italique, souligné</li>
+      <li><kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd> gras, italique, souligné · <kbd>Ctrl</kbd>+<kbd>Q</kbd> commenter/décommenter les lignes</li>
       <li><kbd>Ctrl</kbd> + molette sur l'aperçu : zoom</li>
-      <li>Clic droit dans l'arborescence : renommer, supprimer, créer…</li>
+      <li>Clic droit dans l'arborescence : renommer, supprimer, créer… (nom saisi directement dans l'arborescence, Entrée pour valider, Échap pour annuler)</li>
       <li>Glisser-déposer pour déplacer fichiers et dossiers</li>
       <li>Images : bouton d'import, glisser-déposer ou coller dans l'éditeur</li>
-      <li>Menu AI › Enable : assistant local ; le bouton ✦ du rail ouvre le panneau</li>
+      <li>Menu AI › Enable : assistant local, hors-ligne ; le fichier courant est joint à chaque question ; « Stop » interrompt la réponse</li>
       <li><a href="https://typst.app/docs/tutorial/" target="_blank" rel="noopener">Tutoriel Typst</a></li>
       <li>Menu Git : commit, pull, push, branches. Couleurs : <span class="g-c">à jour</span>,
           <span class="g-m">modifié</span>, <span class="g-u">non suivi</span>, <span class="g-i">ignoré</span></li>
@@ -179,6 +196,5 @@
   <script src="/app.js"></script>
   <script src="/ai.js"></script>
   <script src="/git.js"></script>
-<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"8607d2a720d14b038279025b2b5a82e5","spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
