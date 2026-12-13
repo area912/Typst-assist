@@ -1,8 +1,8 @@
-/* Dernière modification : 2026-12-12 23:33 (heure de Paris) */
+/* Dernière modification : 2026-12-13 11:06 (heure de Paris) */
 /* Assistant IA local : menu, discussion (avec bouton Stop), écriture de fichiers et configuration. */
 const aiMsgs = $("#aimsgs"), aiIn = $("#aiin"), aiStat = $("#aistat"), aiCfg = $("#aicfg"), aiBtn = $("#aisend");
-let ai = { conf: null, models: {}, exists: {}, state: "off", error: "", llama_ok: false };
-let chat = [], aiBusy = false, aiStopped = false, aiView = "", cfPaths = {}, cfModel = "", aiScrollFrame = 0;
+let ai = { conf: null, models: {}, dir_ok: false, state: "off", error: "", llama_ok: false };
+let chat = [], aiBusy = false, aiStopped = false, aiView = "", aiScrollFrame = 0;
 const STATES = { off: "Modèle déchargé", loading: "Chargement…", ready: "Prêt", error: "Erreur" };
 
 // ---------- État ----------
@@ -13,14 +13,15 @@ async function aiFetch(u = "/api/ai/config", opt) {          // lit (ou modifie)
 function aiRender() {                                         // ne touche au DOM que si l'affichage change
   const on = !!ai.conf?.enabled, ready = on && ai.state === "ready";
   if (!on && appEl.dataset.side === "ai") setSide("files", filesOn());
-  const view = [on, ai.state, ai.error, ai.conf?.model].join("|");
+  const name = ai.models[ai.conf?.model] || "aucun modèle";
+  const view = [on, ai.state, ai.error, name].join("|");
   if (view === aiView) return;
   aiView = view;
   const railAi = $("#railai");
   railAi.hidden = !on;
   railAi.classList.toggle("ai-active", ready);
   railAi.title = ready ? "Assistant IA — llama-server actif" : "Assistant IA";
-  aiStat.textContent = STATES[ai.state] + (ai.conf ? " · " + ai.models[ai.conf.model] : "");
+  aiStat.textContent = STATES[ai.state] + (ai.conf ? " · " + name : "");
   aiStat.className = "pill " + ai.state;
   aiStat.title = ai.error || "";
 }
@@ -208,16 +209,24 @@ aiIn.onkeydown = e => {                                       // Entrée = envoy
 };
 
 // ---------- Configuration ----------
-function cfShowPath() {
-  $("#cfpath").value = cfPaths[cfModel] || "";
-  $("#cfpathok").textContent = ai.exists[cfModel] ? "" : "Fichier introuvable : téléchargez le GGUF ou corrigez le chemin.";
+function cfModels(models, dirOk, selected) {                 // liste des modèles trouvés dans le dossier
+  const sel = $("#cfmodel"), list = Object.entries(models);
+  sel.replaceChildren(...list.map(([k, n]) => new Option(n, k, false, k === selected)));
+  sel.disabled = !list.length;
+  $("#cfdirok").textContent = !dirOk ? "Dossier introuvable." : list.length ? "" : "Aucun fichier .gguf dans ce dossier.";
+}
+async function cfScan() {                                     // rescanne dès que le dossier saisi change
+  const dir = $("#cfdir").value.trim();
+  try {
+    const r = await (await api("/api/ai/models?dir=" + encodeURIComponent(dir))).json();
+    if (dir === $("#cfdir").value.trim()) cfModels(r.models, r.dir_ok, $("#cfmodel").value || ai.conf.model);
+  } catch (e) { $("#cferr").textContent = e.message; }
 }
 async function aiOpenCfg() {
   await aiFetch();
   const c = ai.conf;
-  cfPaths = { ...c.paths }; cfModel = c.model;
-  $("#cfmodel").replaceChildren(...Object.entries(ai.models).map(([k, n]) => new Option(n, k, false, k === c.model)));
-  cfShowPath();
+  $("#cfdir").value = c.models_dir;
+  cfModels(ai.models, ai.dir_ok, c.model);
   $("#cfllama").value = c.llama;
   $("#cfllamaok").textContent = ai.llama_ok ? "" : "Introuvable : indiquez le chemin complet de llama-server.";
   for (const k of ["ngl", "idle", "ctx", "threads", "temp", "max_tokens"]) $("#cf" + k).value = c[k];
@@ -226,12 +235,11 @@ async function aiOpenCfg() {
   $("#cferr").textContent = ai.error;
   aiCfg.showModal();
 }
-$("#cfmodel").onchange = () => { cfPaths[cfModel] = $("#cfpath").value.trim(); cfModel = $("#cfmodel").value; cfShowPath(); };
+$("#cfdir").onchange = cfScan;
 $("#cfcancel").onclick = () => aiCfg.close();
 $("#aicfgbtn").onclick = aiOpenCfg;
 $("#cfsave").onclick = async () => {
-  cfPaths[cfModel] = $("#cfpath").value.trim();
-  const body = { model: cfModel, paths: cfPaths, llama: $("#cfllama").value.trim(), kv8: $("#cfkv").checked };
+  const body = { model: $("#cfmodel").value, models_dir: $("#cfdir").value.trim(), llama: $("#cfllama").value.trim(), kv8: $("#cfkv").checked };
   for (const k of ["ngl", "idle", "ctx", "threads", "threads_batch", "temp", "max_tokens"]) body[k] = +$("#cf" + k).value;
   try { await aiFetch("/api/ai/config", post(body)); aiCfg.close(); }
   catch (e) { $("#cferr").textContent = e.message; }

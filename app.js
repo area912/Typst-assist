@@ -1,4 +1,4 @@
-/* Dernière modification : 2026-12-12 22:10 */
+// Dernière modification : 13/12/2026 12:26
 /* Logique client : menus, arborescence, éditeur, compilation, zoom et panneaux. */
 const $ = s => document.querySelector(s);
 const ed = $("#editor"), edwrap = $("#edwrap"), hl = $("#hl"), ln = $("#ln"), curEl = $("#curline"), prev = $("#preview"),
@@ -188,7 +188,7 @@ const ACTIONS = {
   ref: () => { ed.focus(); ins("@"); },
 };
 $("#etb").addEventListener("mousedown", e => e.preventDefault());   // garde le focus et la sélection
-$("#etb").addEventListener("click", e => { const b = e.target.closest("button"); if (b && current) ACTIONS[b.dataset.act](); });
+$("#etb").addEventListener("click", e => { const b = e.target.closest("button"); if (b && current && ACTIONS[b.dataset.act]) ACTIONS[b.dataset.act](); });
 
 ed.addEventListener("keydown", e => {
   if (typeof hintBox !== "undefined" && !hintBox.hidden) {
@@ -592,6 +592,63 @@ async function rename(path) {
   if (to && to !== path) await movePath(path, to);
 }
 
+// ---------- Accueil : projets récents et épinglés ----------
+const HOME_RECENT = "typst-recent-projects", HOME_PINNED = "typst-pinned-projects";
+const homeEl = $("#home-screen");
+function readHomeList(key) {
+  try { const value = JSON.parse(localStorage.getItem(key) || "[]"); return Array.isArray(value) ? value.filter(x => typeof x === "string") : []; }
+  catch (_) { return []; }
+}
+function homeLabel(path) { return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path; }
+function recordHomeRecent(path) {
+  if (!path) return;
+  const recent = [path, ...readHomeList(HOME_RECENT).filter(x => x !== path)].slice(0, 20);
+  localStorage.setItem(HOME_RECENT, JSON.stringify(recent)); renderHome();
+}
+function toggleHomePin(path) {
+  const pins = readHomeList(HOME_PINNED), next = pins.includes(path) ? pins.filter(x => x !== path) : [path, ...pins];
+  localStorage.setItem(HOME_PINNED, JSON.stringify(next)); renderHome();
+}
+function projectCard(path, pinned) {
+  const card = document.createElement("article"); card.className = "home-card"; card.tabIndex = 0;
+  const mark = document.createElement("span"); mark.className = "home-card-icon"; mark.textContent = "▤";
+  const info = document.createElement("span"); info.className = "home-card-info";
+  const name = document.createElement("b"); name.textContent = homeLabel(path);
+  const location = document.createElement("small"); location.textContent = path;
+  info.append(name, location);
+  const pin = document.createElement("button"); pin.className = "home-pin"; pin.type = "button"; pin.title = pinned ? "Désépingler" : "Épingler"; pin.setAttribute("aria-label", pin.title); pin.textContent = pinned ? "★" : "☆";
+  pin.onclick = e => { e.stopPropagation(); toggleHomePin(path); };
+  card.append(mark, info, pin); card.onclick = () => openHomeProject(path);
+  card.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openHomeProject(path); } };
+  return card;
+}
+function renderHome() {
+  if (!homeEl) return;
+  const pins = readHomeList(HOME_PINNED), recent = readHomeList(HOME_RECENT).filter(path => !pins.includes(path));
+  const pinnedHost = $("#home-pinned"), recentHost = $("#home-recent");
+  pinnedHost.replaceChildren(); recentHost.replaceChildren();
+  if (pins.length) {
+    const title = document.createElement("h3"); title.className = "home-grid-title"; title.textContent = "ÉPINGLÉS"; pinnedHost.append(title);
+    pins.forEach(path => pinnedHost.append(projectCard(path, true)));
+  }
+  if (recent.length) {
+    const title = document.createElement("h3"); title.className = "home-grid-title"; title.textContent = "RÉCEMMENT OUVERTS"; recentHost.append(title);
+    recent.forEach(path => recentHost.append(projectCard(path, false)));
+  }
+  $("#home-count").textContent = `${pins.length + recent.length} projet${pins.length + recent.length === 1 ? "" : "s"}`;
+  $("#home-empty").hidden = pins.length + recent.length > 0;
+}
+function showHome() { renderHome(); homeEl.hidden = false; }
+async function openHomeProject(path) {
+  try { await switchProject("/api/open-path", { path }); homeEl.hidden = true; }
+  catch (e) { showError(e.message, "Ouverture du projet impossible"); }
+}
+$("#home-open").onclick = () => openPicker();
+$("#home-back").onclick = async () => {
+  try { if (current && dirty) await saveCurrent(); showHome(); }
+  catch (e) { showError(e.message, "Enregistrement impossible"); }
+};
+
 // ---------- Navigateur de dossiers côté serveur (aucun téléversement) ----------
 let pickMode = "open";                             // "open" = ouvrir un dossier, "new" = créer un projet dedans
 let browsePath = "", browseFolders = [], browseVisible = [], browseRecent = [], browsePlaces = [], browseIndex = -1;
@@ -660,6 +717,8 @@ async function switchProject(urlPath, body) {
   await api(urlPath, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
   current = null; dirty = false; sig = ""; await refresh();
   if (main.endsWith(".typ") && files.includes(main)) await openFile(main); else await compile();
+  recordHomeRecent(root);
+  homeEl.hidden = true;
   await gitReload?.(false).catch(() => {});
 }
 
@@ -804,7 +863,7 @@ async function exportPdf() {
 $("#pdf").onclick = exportPdf;
 
 // ---------- Démarrage et surveillance du disque ----------
-refresh().then(() => { if (main.endsWith(".typ") && files.includes(main)) openFile(main); else compile(); });
+refresh().then(() => { recordHomeRecent(root); showHome(); });
 setInterval(() => { if (!document.hidden && !dragging && !pending && !document.body.classList.contains("ai-generating")) refresh(true).catch(() => {}); }, 2000);
 window.addEventListener("focus", () => { if (!dragging && !pending) refresh(true).catch(() => {}); });
 window.addEventListener("unhandledrejection", e => showError(e.reason?.message || String(e.reason), "Erreur"));

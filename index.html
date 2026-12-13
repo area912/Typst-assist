@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Dernière modification : 2026-12-12 23:42 (heure de Paris) -->
+<!-- Dernière modification : 13/12/2026 17:11 -->
 <html lang="fr">
 <head>
   <meta charset="utf-8">
@@ -9,8 +9,27 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <!-- Accueil des projets -->
+  <main id="home-screen" class="home-screen" hidden>
+    <div class="home-top"><strong class="home-brand">Typst<span> / studio</span></strong><span class="home-local">ESPACE LOCAL · DOCUMENTS TYPOGRAPHIQUES</span></div>
+    <section class="home-intro">
+      <p class="home-kicker">VOTRE ATELIER D’ÉCRITURE</p>
+      <h1>Reprendre le fil.<br><em>Ou en commencer un.</em></h1>
+      <p class="home-copy">Vos projets Typst, réunis au même endroit. Ouvrez un dossier pour composer, mettre en page et compiler.</p>
+      <button id="home-open" class="home-open"><span>＋</span> Ouvrir ou créer un projet <b>↗</b></button>
+      <div class="home-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><span>t.</span></div>
+    </section>
+    <section class="home-projects" aria-label="Projets">
+      <div class="home-section-head"><div><p class="home-kicker">VOTRE BIBLIOTHÈQUE</p><h2>Un espace familier.</h2></div><span class="home-count" id="home-count"></span></div>
+      <div id="home-pinned" class="home-grid"></div>
+      <div id="home-recent" class="home-grid"></div>
+      <div id="home-empty" class="home-empty" hidden><span>⌂</span><p>Aucun projet récent pour le moment.</p><small>Ouvrez un dossier, il apparaîtra ici la prochaine fois.</small></div>
+    </section>
+    <footer class="home-foot"><span>TYPOGRAPHIE · STRUCTURE · IDÉES</span><span>TRAVAILLEZ HORS LIGNE, À VOTRE RYTHME.</span></footer>
+  </main>
   <!-- Barre de menus -->
   <header id="bar">
+    <button id="home-back" class="home-back" title="Retour à l’accueil" aria-label="Retour à l’accueil"><svg class="ic" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></button>
     <strong class="brand">Typst</strong>
     <nav id="tmenu">
       <button data-m="file">Fichier</button><button data-m="edit">Édition</button>
@@ -121,8 +140,9 @@
   <dialog id="aicfg">
     <h2>Configuration de l'assistant</h2>
     <div class="form">
+      <label for="cfdir">Dossier des modèles</label><input id="cfdir" spellcheck="false"><small id="cfdirok" class="bad"></small>
       <label for="cfmodel">Modèle</label><select id="cfmodel"></select>
-      <label for="cfpath">Fichier GGUF</label><input id="cfpath" spellcheck="false"><small id="cfpathok" class="bad"></small>
+      <small>Les fichiers .gguf du dossier et de ses sous-dossiers sont détectés automatiquement.</small>
       <label for="cfllama">llama-server</label><input id="cfllama" spellcheck="false"><small id="cfllamaok" class="bad"></small>
       <label for="cfngl">Couches sur le GPU</label><input id="cfngl" type="number" min="0" max="999">
       <small>0 = tout sur le CPU, 99 = tout sur le GPU. Baissez si la VRAM déborde.</small>
@@ -174,27 +194,219 @@
     <div class="row"><button class="btn" id="gitclose">Fermer</button></div>
   </dialog>
 
-  <dialog id="help">
-    <h2>Aide</h2>
-    <ul class="help">
-      <li><kbd>Ctrl</kbd>+<kbd>S</kbd> recompiler · <kbd>Tab</kbd> indenter · <kbd>Alt</kbd>+<kbd>Z</kbd> retour à la ligne</li>
-      <li><kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd> gras, italique, souligné · <kbd>Ctrl</kbd>+<kbd>Q</kbd> commenter/décommenter les lignes</li>
-      <li><kbd>Ctrl</kbd> + molette sur l'aperçu : zoom</li>
-      <li>Clic droit dans l'arborescence : renommer, supprimer, créer… (nom saisi directement dans l'arborescence, Entrée pour valider, Échap pour annuler)</li>
-      <li>Glisser-déposer pour déplacer fichiers et dossiers</li>
-      <li>Images : bouton d'import, glisser-déposer ou coller dans l'éditeur</li>
-      <li>Menu AI › Enable : assistant local, hors-ligne ; le fichier courant est joint à chaque question ; « Stop » interrompt la réponse</li>
-      <li><a href="https://typst.app/docs/tutorial/" target="_blank" rel="noopener">Tutoriel Typst</a></li>
-      <li>Menu Git : commit, pull, push, branches. Couleurs : <span class="g-c">à jour</span>,
-          <span class="g-m">modifié</span>, <span class="g-u">non suivi</span>, <span class="g-i">ignoré</span></li>
-      <li>L'œil désigne le fichier principal (compilé) ; cliquez pour changer</li>
-    </ul>
-    <form method="dialog" class="row"><button class="btn primary">Fermer</button></form>
+  <dialog id="help" class="doc" aria-labelledby="helptitle">
+    <div class="doc-head">
+      <h2 id="helptitle">Aide — Typst Assist</h2>
+      <input id="helpq" type="search" placeholder="Rechercher dans l’aide…" aria-label="Rechercher dans l’aide" spellcheck="false">
+      <form method="dialog"><button class="btn primary">Fermer</button></form>
+    </div>
+    <div class="doc-body">
+      <nav id="helpnav" aria-label="Rubriques"></nav>
+      <div id="helpbody">
+
+        <section data-title="Démarrage">
+          <h3>Démarrage</h3>
+          <p><b>Typst Assist</b> est un éditeur pour le langage Typst qui s’utilise dans le navigateur mais fonctionne entièrement sur votre ordinateur : un petit serveur local (<code>127.0.0.1:8000</code>) enregistre vos fichiers et les compile avec la commande <code>typst</code>. Aucune connexion Internet n’est nécessaire pour écrire et compiler.</p>
+          <h4>L’écran d’accueil</h4>
+          <ul>
+            <li>Il liste vos projets <b>épinglés</b> (étoile ☆/★) et <b>récemment ouverts</b> ; un clic sur une carte ouvre le projet.</li>
+            <li>Le bouton <b>Ouvrir ou créer un projet</b> ouvre le navigateur de dossiers.</li>
+            <li>Le chevron <b>‹</b> en haut à gauche enregistre le fichier courant puis ramène à l’accueil.</li>
+          </ul>
+          <h4>Ouvrir ou créer un projet</h4>
+          <ul>
+            <li><b>Fichier › Ouvrir un projet…</b> : choisissez un dossier (emplacements à gauche, double-clic pour entrer, <kbd>Entrée</kbd> pour ouvrir). Le bouton ⌖ permet de saisir un chemin ; la case « Dossiers cachés » les affiche.</li>
+            <li><b>Fichier › Nouveau projet…</b> : choisissez le dossier parent et un nom ; le dossier est créé avec un <code>main.typ</code> d’exemple.</li>
+            <li>Le dernier projet ouvert est retenu. On peut aussi lancer <code>python3 server.py /chemin/du/projet</code>.</li>
+            <li><b>Fichier › Quitter l’application</b> arrête le serveur local.</li>
+          </ul>
+          <h4>La fenêtre</h4>
+          <table>
+            <tr><th>Rail d’icônes</th><td>Arborescence · Assistant IA (visible une fois activé, vert quand le modèle est prêt) · Compilation (visage serein = aucune erreur) · Aide.</td></tr>
+            <tr><th>Colonne de gauche</th><td>Affiche l’arborescence, l’assistant ou le panneau de compilation, selon l’icône choisie. Recliquer sur l’icône la masque.</td></tr>
+            <tr><th>Éditeur / aperçu</th><td>Les poignées pointillées entre les colonnes se déplacent à la souris (tailles mémorisées). L’œil de la barre de l’aperçu masque ou affiche l’aperçu PDF.</td></tr>
+          </table>
+        </section>
+
+        <section data-title="Fichiers et dossiers">
+          <h3>Fichiers et dossiers</h3>
+          <ul>
+            <li><b>Nouveau fichier / dossier</b> (boutons du panneau, ou clic droit) : le nom se saisit directement dans l’arborescence, « .typ » est présaisi. <kbd>Entrée</kbd> valide, <kbd>Échap</kbd> annule. Un chemin comme <code>chapitres/intro.typ</code> crée les dossiers manquants.</li>
+            <li><b>Glisser-déposer</b> : déplacez un fichier ou un dossier sur un dossier (ou dans la zone vide pour la racine du projet).</li>
+            <li><b>Actualisation automatique</b> : si l’arborescence change sur le disque (autre programme, git…), elle se met à jour en quelques secondes.</li>
+            <li><b>Fichier principal</b> : l’œil placé sur un fichier <code>.typ</code> indique celui qui est compilé. Cliquez sur l’œil d’un autre fichier pour le choisir.</li>
+            <li>Les éléments cachés (nom commençant par un point) ne sont pas affichés, sauf <code>.gitignore</code>. L’arborescence s’arrête à 5 000 entrées.</li>
+          </ul>
+          <h4>Menu clic droit</h4>
+          <table>
+            <tr><th>Dossier</th><td>Nouveau fichier ici… · Nouveau dossier ici… · Renommer / déplacer… · Supprimer</td></tr>
+            <tr><th>Fichier</th><td>Ouvrir · Annuler les modifications (fichier modifié suivi par Git) · Définir comme fichier principal · Renommer / déplacer… · Supprimer</td></tr>
+            <tr><th>Image</th><td>Insérer dans l’éditeur · Renommer / déplacer… · Supprimer</td></tr>
+            <tr><th>Zone vide</th><td>Nouveau fichier… · Nouveau dossier… (à la racine du projet)</td></tr>
+          </table>
+          <p>« Renommer / déplacer… » accepte un nouveau chemin complet : <code>archive/ancien.typ</code> déplace le fichier dans <code>archive</code>.</p>
+        </section>
+
+        <section data-title="Éditeur">
+          <h3>Éditeur</h3>
+          <ul>
+            <li><b>Coloration syntaxique</b> Typst : titres, fonctions, mots-clés, maths, chaînes, commentaires, labels…</li>
+            <li><b>Parenthèse liée</b> : placez le curseur à côté de <code>( [ {</code> ou <code>) ] }</code> ; son homologue est surligné (rouge s’il n’y en a pas). Les commentaires, chaînes et blocs de code brut sont ignorés.</li>
+            <li><b>Fermeture automatique</b> de <code>( [ { "</code> : la fermante est ajoutée, la saisir par-dessus la saute, <kbd>Retour arrière</kbd> supprime une paire vide, et une sélection est entourée par le caractère tapé. Le guillemet ne se ferme pas collé à un mot.</li>
+            <li><b>Retour à la ligne</b> : <kbd>Alt</kbd>+<kbd>Z</kbd> ou Affichage › Retour à la ligne.</li>
+            <li><b>Autocomplétion</b> (désactivée par défaut) : Affichage › Autocomplétion. Les suggestions apparaissent après <code>#</code> ; flèches pour choisir, <kbd>Entrée</kbd> ou <kbd>Tab</kbd> pour valider, <kbd>Échap</kbd> pour fermer.</li>
+            <li><b>Commenter</b> : <kbd>Ctrl</kbd>+<kbd>Q</kbd> bascule <code>//</code> sur les lignes sélectionnées.</li>
+          </ul>
+          <h4>Barre d’outils</h4>
+          <table>
+            <tr><th>B · I · U</th><td><code>*gras*</code> · <code>_italique_</code> · <code>#underline[…]</code> autour de la sélection</td></tr>
+            <tr><th>H</th><td>Titre : <code>=</code>, puis <code>==</code>, <code>===</code>, puis retrait (un clic par niveau)</td></tr>
+            <tr><th>Listes</th><td>Liste à puces <code>- </code> · liste numérotée <code>+ </code> sur les lignes sélectionnées</td></tr>
+            <tr><th>Σ</th><td>Formule <code>$…$</code></td></tr>
+            <tr><th>&lt;&gt;</th><td>Code <code>`…`</code> (ou bloc <code>```</code> si la sélection a plusieurs lignes)</td></tr>
+            <tr><th>@</th><td>Insère <code>@</code> pour une référence</td></tr>
+          </table>
+          <h4>Enregistrement</h4>
+          <p>Le fichier est enregistré à chaque compilation, environ 0,4 s après la dernière frappe. <kbd>Ctrl</kbd>+<kbd>S</kbd> force l’enregistrement immédiat ; Fichier › Sauvegarder / Tout sauvegarder font de même. Une sauvegarde de sécurité toutes les 15 minutes est activée par défaut (désactivable dans le menu Fichier).</p>
+        </section>
+
+        <section data-title="Images">
+          <h3>Images</h3>
+          <p>Trois façons d’ajouter une image au projet (PNG, JPG, GIF, WebP, SVG) :</p>
+          <ul>
+            <li>le bouton <b>Importer</b> du panneau Fichiers (ou Fichier › Importer des images…) ;</li>
+            <li>le <b>glisser-déposer</b> d’un fichier depuis votre bureau vers l’éditeur ;</li>
+            <li>le <b>collage</b> (<kbd>Ctrl</kbd>+<kbd>V</kbd>) d’une capture d’écran dans l’éditeur.</li>
+          </ul>
+          <p>Les images sont rangées dans le dossier <code>images/</code> (un nom déjà pris reçoit un préfixe horodaté, rien n’est écrasé) et la ligne suivante est insérée au curseur :</p>
+          <pre>#image("/images/photo.png", width: 80%)</pre>
+          <p>Le chemin commence par <code>/</code> : il part de la racine du projet et fonctionne depuis n’importe quel fichier. Dans l’arborescence, une image s’affiche en miniature ; un clic l’insère à nouveau.</p>
+        </section>
+
+        <section data-title="Compilation et PDF">
+          <h3>Compilation et PDF</h3>
+          <ul>
+            <li><b>Aperçu en direct</b> : le document est recompilé peu après chaque modification. En cas d’erreur, l’aperçu précédent est conservé.</li>
+            <li><b>Panneau Compilation</b> (icône à visage du rail) : liste les erreurs et avertissements de <code>typst</code>. Un clic sur un message va à la ligne concernée si le fichier est ouvert.</li>
+            <li><b>Fichier compilé</b> : toujours le fichier principal (œil), même si vous éditez un autre fichier inclus avec <code>#include</code>.</li>
+            <li><b>Chemins</b> : <code>#include "chapitres/intro.typ"</code> est relatif au fichier qui contient l’instruction ; un chemin commençant par <code>/</code> part de la racine du projet.</li>
+            <li><b>Paquets</b> <code>@preview/…</code> : <code>typst</code> les télécharge à la première utilisation (connexion nécessaire une fois), puis les garde en cache pour un usage hors ligne.</li>
+            <li><b>Zoom de l’aperçu</b> : boutons − / + ou <kbd>Ctrl</kbd> + molette ; cliquer sur le pourcentage revient à 100 %.</li>
+          </ul>
+          <h4>Exporter en PDF</h4>
+          <p>Bouton d’export de la barre de l’aperçu ou Fichier › Exporter en PDF. Les navigateurs de la famille Chromium proposent « Enregistrer sous » ; les autres téléchargent le fichier.</p>
+        </section>
+
+        <section data-title="Git">
+          <h3>Git</h3>
+          <p>Le menu <b>Git</b> agit sur le dépôt du projet ouvert (Git doit être installé). Un projet sans dépôt propose « Initialiser un dépôt Git ici » (branche <code>main</code>).</p>
+          <table>
+            <tr><th>Commit…</th><td>Valide tous les changements du projet (ajouts, modifications, suppressions) avec le message saisi ; le nombre de fichiers concernés est affiché.</td></tr>
+            <tr><th>Pull / Push</th><td>Récupère / envoie. ↓n et ↑n indiquent les commits en retard / en avance. Au premier push, la branche distante est créée.</td></tr>
+            <tr><th>Nouvelle branche…</th><td>Crée une branche depuis l’état actuel.</td></tr>
+            <tr><th>Changer de branche…</th><td>Liste les branches locales et distantes (la pastille de branche en haut à droite ouvre la même liste).</td></tr>
+            <tr><th>Checkout d’un ancien commit…</th><td>Liste l’historique ; revenir à un commit détache HEAD (changez de branche pour reprendre le travail).</td></tr>
+            <tr><th>Dépôt distant…</th><td>Lit ou définit l’URL de <code>origin</code>.</td></tr>
+            <tr><th>Modifier .gitignore</th><td>Crée le fichier (avec <code>*.pdf</code>) s’il n’existe pas, puis l’ouvre.</td></tr>
+          </table>
+          <h4>Couleurs de l’arborescence</h4>
+          <p><span class="g-c">à jour</span> · <span class="g-m">modifié</span> · <span class="g-u">non suivi</span> · <span class="g-i">ignoré</span>. Clic droit › « Annuler les modifications » restaure un fichier modifié à sa version du dernier commit (irréversible).</p>
+          <div class="tip">Git ne peut pas demander de mot de passe : pour pull et push, configurez une clé SSH (avec agent) ou un assistant d’identifiants (<code>credential.helper</code>).</div>
+        </section>
+
+        <section data-title="Assistant IA">
+          <h3>Assistant IA (optionnel)</h3>
+          <p>Un petit modèle de langage tourne <b>sur votre machine</b> grâce à <code>llama-server</code> (llama.cpp). Rien n’est envoyé sur Internet : le serveur n’accepte qu’une adresse locale, les liens présents dans les réponses sont masqués et toute écriture contenant une action réseau est refusée.</p>
+          <h4>Activer</h4>
+          <ol>
+            <li><b>AI › Configuration…</b> : indiquez le dossier des modèles (fichiers <code>.gguf</code>, sous-dossiers compris), choisissez le modèle et le chemin de <code>llama-server</code>.</li>
+            <li><b>AI › Enable</b> : l’icône d’assistant apparaît dans le rail.</li>
+            <li>Le modèle se charge à la première question (ou via AI › Charger le modèle). Il est déchargé automatiquement après le délai d’inactivité réglé (0 = jamais).</li>
+          </ol>
+          <table>
+            <tr><th>Couches sur le GPU</th><td>0 = tout sur le CPU, 99 = tout sur le GPU. Baissez la valeur si la mémoire vidéo déborde.</td></tr>
+            <tr><th>Contexte</th><td>Taille de la mémoire de conversation, en tokens (plus grand = plus de mémoire consommée).</td></tr>
+            <tr><th>Réponse max</th><td>Longueur maximale d’une réponse. Une réponse coupée est signalée.</td></tr>
+            <tr><th>Cache 8 bits</th><td>Réduit la mémoire utilisée par le contexte.</td></tr>
+            <tr><th>⚙ du panneau</th><td>Instructions système, contexte et température propres au modèle sélectionné.</td></tr>
+          </table>
+          <h4>Poser une question</h4>
+          <ul>
+            <li><kbd>Entrée</kbd> envoie, <kbd>Maj</kbd>+<kbd>Entrée</kbd> va à la ligne ; <b>Stop</b> interrompt la réponse ; la corbeille ouvre une nouvelle conversation.</li>
+            <li>Le <b>fichier ouvert est joint à chaque question</b> (seulement un extrait autour du curseur s’il est très long). Seuls les derniers échanges sont rappelés au modèle.</li>
+            <li>Les blocs de code des réponses ont des boutons <b>Copier</b> et <b>Insérer</b> (au curseur).</li>
+            <li><b>AI › Expliquer l’erreur de compilation</b> envoie le message d’erreur actuel à l’assistant.</li>
+            <li>Des fiches d’exemples Typst (tableaux, figures, maths, page, texte, titres, listes, colonnes, bibliographie, variables) sont ajoutées automatiquement quand la question les mentionne.</li>
+          </ul>
+          <h4>Laisser l’IA modifier des fichiers</h4>
+          <p>Cochez « Autoriser l’IA à modifier/créer des fichiers du projet ». L’IA répond alors avec un bloc <code>```file:chemin</code> contenant le fichier <b>complet</b>, que l’application écrit dans le projet ; l’état (écrit / refusé) s’affiche sous le bloc. Sont refusés : chemin absolu ou sortant du projet, contenu ou nom évoquant une adresse web ou une commande réseau, réponse coupée, et fichier ouvert trop long pour avoir été vu en entier.</p>
+          <div class="tip">Versionnez votre projet avec Git avant d’autoriser les écritures : c’est le moyen le plus sûr de revenir en arrière.</div>
+        </section>
+
+        <section data-title="Raccourcis">
+          <h3>Raccourcis clavier</h3>
+          <table>
+            <tr><th><kbd>Ctrl</kbd>+<kbd>S</kbd></th><td>Enregistrer et recompiler</td></tr>
+            <tr><th><kbd>Ctrl</kbd>+<kbd>B</kbd> / <kbd>I</kbd> / <kbd>U</kbd></th><td>Gras, italique, souligné</td></tr>
+            <tr><th><kbd>Ctrl</kbd>+<kbd>Q</kbd></th><td>Commenter / décommenter les lignes</td></tr>
+            <tr><th><kbd>Tab</kbd></th><td>Indenter de deux espaces</td></tr>
+            <tr><th><kbd>Alt</kbd>+<kbd>Z</kbd></th><td>Retour à la ligne</td></tr>
+            <tr><th><kbd>Ctrl</kbd>+<kbd>Z</kbd></th><td>Annuler</td></tr>
+            <tr><th><kbd>Ctrl</kbd> + molette</th><td>Zoom de l’aperçu</td></tr>
+            <tr><th><kbd>Entrée</kbd> / <kbd>Échap</kbd></th><td>Valider / annuler le nom saisi dans l’arborescence</td></tr>
+            <tr><th><kbd>Entrée</kbd> / <kbd>Maj</kbd>+<kbd>Entrée</kbd></th><td>Envoyer / nouvelle ligne dans l’assistant</td></tr>
+          </table>
+        </section>
+
+        <section data-title="Dépannage">
+          <h3>Dépannage</h3>
+          <table>
+            <tr><th>Les icônes n’apparaissent pas</th><td>Le dossier <code>icons/</code> doit se trouver à côté de <code>server.py</code>.</td></tr>
+            <tr><th>Le serveur refuse de démarrer (« typst introuvable »)</th><td>Installez la CLI <code>typst</code> et vérifiez <code>typst --version</code> dans le terminal qui lance <code>server.py</code>.</td></tr>
+            <tr><th>Erreur de compilation</th><td>Ouvrez le panneau Compilation du rail ; le message indique le fichier et la ligne.</td></tr>
+            <tr><th>Mes réglages ont disparu</th><td>Les préférences (projets récents, tailles, zoom…) sont stockées par le navigateur pour l’adresse <code>127.0.0.1:8000</code> ; une autre adresse ou un autre navigateur repart de zéro.</td></tr>
+            <tr><th>« git introuvable » / push impossible</th><td>Installez Git ; pour push et pull, configurez une clé SSH ou un assistant d’identifiants (aucune saisie de mot de passe n’est possible).</td></tr>
+            <tr><th>IA : « llama-server introuvable »</th><td>AI › Configuration… : donnez le chemin complet du programme.</td></tr>
+            <tr><th>IA : « Aucun fichier .gguf » / modèle introuvable</th><td>Vérifiez le dossier des modèles dans la configuration.</td></tr>
+            <tr><th>IA : le modèle s’arrête ou ne charge pas</th><td>Consultez <code>llama.log</code> (à côté de <code>server.py</code>) ; baissez les couches GPU ou le contexte si la mémoire vidéo est insuffisante.</td></tr>
+            <tr><th>L’interface saccade pendant une réponse</th><td>Réduisez « Threads CPU » ou « Couches sur le GPU » dans la configuration de l’assistant.</td></tr>
+          </table>
+        </section>
+
+      </div>
+    </div>
   </dialog>
 
   <script src="/highlight.js"></script>
   <script src="/app.js"></script>
   <script src="/ai.js"></script>
   <script src="/git.js"></script>
+  <script>
+  /* Aide intégrée : navigation entre rubriques et recherche. */
+  (() => {
+    const dlg = document.getElementById("help"), nav = document.getElementById("helpnav"),
+          body = document.getElementById("helpbody"), q = document.getElementById("helpq"),
+          secs = [...body.querySelectorAll("section[data-title]")];
+    body.classList.add("js");
+    const btns = secs.map(s => {                     // un bouton par rubrique
+      const b = document.createElement("button");
+      b.type = "button"; b.textContent = s.dataset.title; b.onclick = () => show(s); nav.append(b);
+      return b;
+    });
+    function show(sec) {                             // affiche une rubrique
+      secs.forEach((s, i) => { s.classList.toggle("on", s === sec); btns[i].classList.toggle("on", s === sec); });
+      body.scrollTop = 0;
+    }
+    q.oninput = () => {                              // ne garde que les rubriques contenant le texte cherché
+      const t = q.value.trim().toLowerCase();
+      secs.forEach((s, i) => { btns[i].hidden = !!t && !s.textContent.toLowerCase().includes(t); });
+      const cur = secs.findIndex(s => s.classList.contains("on"));
+      if (cur < 0 || btns[cur].hidden) { const i = btns.findIndex(b => !b.hidden); if (i >= 0) show(secs[i]); }
+    };
+    dlg.addEventListener("close", () => { q.value = ""; q.oninput(); });
+    show(secs[0]);
+  })();
+  </script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"8607d2a720d14b038279025b2b5a82e5","spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Dernière modification : 2026-12-12 23:33 (heure de Paris)
+# Dernière modification : 2026-12-13 11:06 (heure de Paris)
 """Mini-serveur local pour l'IDE Typst hors-ligne. Dépendances : Python 3 + CLI `typst`.
 Usage : python3 server.py [dossier_du_projet]
 Serveur local Typst avec état llama-server consultable via /api/ai/config
@@ -9,6 +9,10 @@ from urllib.request import Request, build_opener, ProxyHandler
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
+try:
+    from skill import skill_for                     # fiches Typst ajoutées au prompt
+except ImportError:                                 # skill.py absent : on s'en passe
+    skill_for = lambda content: ""
 
 HOST, PORT = "127.0.0.1", 8000
 HERE = Path(__file__).resolve().parent
@@ -285,12 +289,9 @@ def git_api(op, q, body):
 # ---------- Assistant IA local (llama-server) ----------
 AI_CONF = HERE / "ai.json"                          # configuration de l'IA
 LLAMA_LOG = HERE / "llama.log"                      # sortie de llama-server (diagnostic)
-MODELS = {                                          # clé -> (nom affiché, fichier GGUF par défaut)
-    "qwen2.5-coder-1.5b": ("Qwen2.5-Coder-1.5B", "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"),
-    "qwen3.5-2b": ("Qwen3.5-2B", "Qwen3.5-2B-Q4_K_M.gguf"),
-}
-AI_DEFAULT = {"enabled": False, "model": "qwen2.5-coder-1.5b",
-              "paths": {k: str(HERE / "models" / f) for k, (_, f) in MODELS.items()},
+AI_DEFAULT = {"enabled": False,
+              "models_dir": str(HERE / "models"),   # dossier où déposer les .gguf
+              "model": "",        # chemin du .gguf relatif à ce dossier
               "llama": "llama-server", "port": 8081,
               "ngl": 99,          # couches sur GPU (0 = CPU seul)
               "idle": 10,         # minutes d'inactivité avant déchargement (0 = jamais)
@@ -321,14 +322,39 @@ def write_rules(current):
             + (f"\nLe fichier ouvert est {cur} : pour le modifier, commence le bloc par ```file:{cur}" if cur else ""))
 
 
+def models_path(d):
+    """Dossier des modèles (~ accepté ; chemin relatif = à côté de server.py)."""
+    p = Path(os.path.expanduser(str(d)))
+    return p if p.is_absolute() else HERE / p
+
+
+def scan_models(d, depth=2, limit=200):
+    """Modèles GGUF du dossier et de ses sous-dossiers : {chemin relatif: nom affiché}."""
+    root, found = models_path(d), []
+    for cur, dirs, files in os.walk(root):
+        rel = Path(cur).relative_to(root)
+        dirs[:] = [x for x in dirs if not x.startswith(".")] if len(rel.parts) < depth else []
+        for f in files:
+            low = f.lower()
+            part = re.search(r"-(\d{5})-of-\d{5}\.gguf$", low)   # modèle découpé : 1re partie seulement
+            if low.endswith(".gguf") and not f.startswith(".") and "mmproj" not in low \
+                    and (not part or part[1] == "00001"):
+                found.append((rel / f).as_posix())
+        if len(found) >= limit:
+            break
+    return {k: re.sub(r"(-00001-of-\d{5})?\.gguf$", "", Path(k).name, flags=re.I)
+            for k in sorted(found, key=str.casefold)[:limit]}
+
+
 class AI:
     def __init__(self):
         self.conf = json.loads(json.dumps(AI_DEFAULT))
         try:
             d = json.loads(AI_CONF.read_text())
-            self.conf.update({k: v for k, v in d.items() if k in AI_DEFAULT and k != "paths"})
-            self.conf["paths"].update(d.get("paths", {}))
-            self.conf["model_settings"] = {k: v for k, v in d.get("model_settings", {}).items() if k in MODELS and isinstance(v, dict)}
+            self.conf.update({k: v for k, v in d.items() if k in AI_DEFAULT})
+            self.conf["model_settings"] = {k: v for k, v in d.get("model_settings", {}).items() if isinstance(v, dict)}
+            if "models_dir" not in d and d.get("paths"):
+                self.migrate(d)
         except Exception:
             pass
         self.proc, self.state, self.error, self.last, self.busy = None, "off", "", 0.0, 0
@@ -336,6 +362,20 @@ class AI:
         self.cancel = threading.Event()             # levé par /api/ai/stop
         self.jobs = {}                              # tâches longues : id -> {done, result | error}
         threading.Thread(target=self.watchdog, daemon=True).start()
+
+    def migrate(self, d):
+        """Ancien ai.json (un chemin par modèle) : garde le dossier du modèle sélectionné."""
+        paths = {k: Path(p) for k, p in d["paths"].items()}
+        main = paths.get(d.get("model")) or next(iter(paths.values()))
+        self.conf["models_dir"], self.conf["model"] = str(main.parent), main.name
+        self.conf["model_settings"] = {paths[k].name: v for k, v in self.conf["model_settings"].items() if k in paths}
+
+    def models(self):
+        """Rescanne le dossier ; si le modèle mémorisé a disparu, prend le premier trouvé."""
+        found = scan_models(self.conf["models_dir"])
+        if found and self.conf["model"] not in found and not self.proc:   # jamais pendant l'exécution
+            self.conf["model"] = next(iter(found))
+        return found
 
     def start(self, fn):
         """Lance fn en arrière-plan et renvoie aussitôt l'identifiant de la tâche."""
@@ -390,7 +430,7 @@ class AI:
         c = self.conf
         ms = self.model_settings()
         a = [shutil.which(os.path.expanduser(c["llama"])) or c["llama"],
-             "-m", os.path.expanduser(c["paths"][c["model"]]), "--host", self.local_host(), "--port", str(c["port"]),
+             "-m", str(models_path(c["models_dir"]) / c["model"]), "--host", self.local_host(), "--port", str(c["port"]),
              "-ngl", str(c["ngl"]), "-c", str(ms["ctx"]), "-t", str(c["threads"])]
         if c.get("threads_batch", 0) > 0:
             a += ["-tb", str(c["threads_batch"])]
@@ -406,10 +446,9 @@ class AI:
         return a
 
     def info(self):
-        c = self.conf
-        return {"conf": c, "state": self.state, "error": self.error,
-                "models": {k: v[0] for k, v in MODELS.items()},
-                "exists": {k: Path(p).expanduser().is_file() for k, p in c["paths"].items()},
+        c, found = self.conf, self.models()
+        return {"conf": c, "state": self.state, "error": self.error, "models": found,
+                "dir_ok": models_path(c["models_dir"]).is_dir(),
                 "llama_ok": bool(shutil.which(os.path.expanduser(c["llama"])))}
 
     def save(self):
@@ -437,14 +476,18 @@ class AI:
             for k in ("enabled", "kv8"):
                 if k in d:
                     c[k] = bool(d[k])
-            if d.get("model") in MODELS:
+            if "models_dir" in d:
+                c["models_dir"] = str(d["models_dir"]).strip() or AI_DEFAULT["models_dir"]
+            if d.get("model") in scan_models(c["models_dir"]):   # refuse tout fichier hors du dossier
                 c["model"] = d["model"]
             if d.get("llama"):
                 c["llama"] = str(d["llama"]).strip()
-            c["paths"].update({k: str(v).strip() for k, v in d.get("paths", {}).items() if k in MODELS})
-            self.save()
             if not c["enabled"] or old != self.args() + ["nice", str(c["nice"]) ]:
                 self.stop()
+            if self.state == "error":             # nouvelle configuration : oublie l'ancienne erreur
+                self.state, self.error = "off", ""
+            self.models()                         # après l'arrêt : choisit un modèle valide
+            self.save()
 
     def fail(self, msg):
         self.state, self.error = "error", msg
@@ -459,11 +502,13 @@ class AI:
             if self.proc and self.proc.poll() is None and self.state == "ready":
                 return
             self.stop()
+            found = self.models()
             a = self.args()
             if not shutil.which(a[0]):
                 self.fail(f"llama-server introuvable : {self.conf['llama']}")
             if not Path(a[2]).is_file():
-                self.fail(f"Modèle introuvable : {a[2]}")
+                self.fail(f"Modèle introuvable : {a[2]}" if found
+                          else f"Aucun fichier .gguf dans : {models_path(self.conf['models_dir'])}")
             cmd = ([NICE, "-n", str(self.conf["nice"])] if NICE and self.conf["nice"] else []) + a  # garde du CPU pour le bureau
             self.proc = subprocess.Popen(cmd, stdout=open(LLAMA_LOG, "w"), stderr=subprocess.STDOUT,
                                          stdin=subprocess.DEVNULL)
@@ -528,7 +573,9 @@ class AI:
             self.load()
             c = self.conf
             ms = self.model_settings()
-            system = SYSTEM + ("\n\nInstructions personnalisées pour ce modèle :\n" + ms["system_prompt"] if ms["system_prompt"] else "") + (write_rules(current) if write else "")
+            system = SYSTEM + ("\n\nInstructions personnalisées pour ce modèle :\n" + ms["system_prompt"] if ms["system_prompt"] else "")
+            system += skill_for(msgs[-1]["content"] if msgs else "")   # skill : exemples liés à la question
+            system += write_rules(current) if write else ""
             body = {"messages": [{"role": "system", "content": system}] + msgs, "temperature": ms["temp"],
                     "max_tokens": c["max_tokens"], "stream": True, "chat_template_kwargs": {"enable_thinking": False}}
             base = self.base                    # validation DNS/loopback également pour hôtes personnalisés
@@ -723,16 +770,19 @@ class Handler(BaseHTTPRequestHandler):
                 name = Path(q["main"]).stem + ".pdf"
                 return self.send(200, data, "application/pdf",
                                  {"Content-Disposition": f'attachment; filename="{name}"'})
+            if method == "GET" and u.path == "/api/ai/models":   # aperçu d'un dossier avant d'enregistrer
+                d = q.get("dir") or AI_DEFAULT["models_dir"]
+                return self.json({"models": scan_models(d), "dir_ok": models_path(d).is_dir()})
             if u.path == "/api/ai/model-settings":
                 if method == "GET":
                     model = q.get("model", ASSIST.conf["model"])
-                    if model not in MODELS:
+                    if model not in ASSIST.models():
                         return self.send(400, "Modèle invalide")
                     return self.json({"model": model, **ASSIST.model_settings(model)})
                 if method == "POST":
                     data = json.loads(self.body())
                     model = data.get("model")
-                    if model not in MODELS:
+                    if model not in ASSIST.models():
                         return self.send(400, "Modèle invalide")
                     prompt = data.get("system_prompt", "")
                     if not isinstance(prompt, str) or len(prompt) > 20000:
